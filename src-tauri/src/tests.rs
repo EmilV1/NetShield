@@ -286,3 +286,29 @@ fn test_hotkey_parsing() {
     assert!(parse_shortcut("Alt+Shift+Digit1").is_ok());
     assert!(parse_shortcut("").is_err());
 }
+
+#[test]
+fn test_build_apply_update_script() {
+    use crate::updater::build_apply_update_script;
+    use std::path::Path;
+
+    let script = build_apply_update_script(
+        4242,
+        Path::new(r"C:\Temp\User's Dir\new\NetShield.exe"),
+        Path::new(r"C:\Apps\NetShield\netshield.exe"),
+        Path::new(r"C:\Temp\new\resources"),
+        Path::new(r"C:\Apps\NetShield\resources"),
+        Path::new(r"C:\Apps\NetShield"),
+        Path::new(r"C:\Temp\apply_update.log"),
+    );
+
+    assert!(script.contains("$pidToWait = 4242"));
+    assert!(script.contains("/R:0 /W:0"));
+    assert!(script.contains("WinDivert64.sys"));
+    assert!(script.contains("WinDivert.dll"));
+    assert!(script.contains("--updated"));
+    assert!(script.contains("-WindowStyle Normal"));
+    assert!(script.contains("Copy-Item -Force -LiteralPath"));
+    assert!(script.contains("for ($try = 1; $try -le 25; $try++)"));
+    assert!(script.contains(r"C:\Temp\User''s Dir\new\NetShield.exe"));
+}

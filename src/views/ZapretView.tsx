@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   Check,
+  ChevronDown,
+  ChevronUp,
   Download,
   FolderOpen,
   Play,
@@ -65,6 +67,8 @@ const YT_WS_LABELS: Record<YoutubeWsMode, string> = {
   'ws-fake': 'Фейк-пакеты',
 };
 
+const BENCH_VISIBLE_LIMIT = 5;
+
 const IPSET_LABELS: Record<ZapretIpsetMode, string> = {
   none: 'Выкл',
   loaded: 'По списку',
@@ -98,6 +102,7 @@ export default function ZapretView({
   const [updateInfo, setUpdateInfo] = useState<ZapretUpdateInfo | null>(null);
   const [updateMsg, setUpdateMsg] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const [benchExpanded, setBenchExpanded] = useState(false);
 
   useEffect(() => {
     Promise.all([
@@ -131,6 +136,11 @@ export default function ZapretView({
       return a.avg_latency_ms - b.avg_latency_ms;
     });
   }, [benchItems]);
+
+  const visibleBench = benchExpanded
+    ? sortedBench
+    : sortedBench.slice(0, BENCH_VISIBLE_LIMIT);
+  const hiddenBenchCount = Math.max(0, sortedBench.length - BENCH_VISIBLE_LIMIT);
 
   const handleToggle = async () => {
     setBusy('toggle');
@@ -204,6 +214,7 @@ export default function ZapretView({
   };
 
   const handleStartBenchmark = async () => {
+    setBenchExpanded(false);
     onBenchReset();
     setTestResults(null);
     onError(null);
@@ -494,58 +505,81 @@ export default function ZapretView({
         )}
 
         {sortedBench.length > 0 && (
-          <table className="table">
-            <thead>
-              <tr>
-                <th>Батник (стратегия)</th>
-                <th>Discord</th>
-                <th>YouTube</th>
-                <th>Задержка</th>
-                <th style={{ width: 170 }} />
-              </tr>
-            </thead>
-            <tbody>
-              {sortedBench.map((item, idx) => {
-                const isBest = idx === 0 && item.discord_ok && item.youtube_ok;
-                const isCurrent = data.selected_zapret_strategy === item.strategy;
-                return (
-                  <tr key={item.strategy}>
-                    <td className="mono">
-                      <div className="row" style={{ gap: 8 }}>
-                        <span>{item.strategy}</span>
-                        {isBest && <span className="badge green">Лучший выбор</span>}
-                      </div>
-                    </td>
-                    <td>
-                      <span className={`badge ${item.discord_ok ? 'green' : 'red'}`}>
-                        {item.discord_ok ? 'Работает' : 'Недоступен'}
-                      </span>
-                    </td>
-                    <td>
-                      <span className={`badge ${item.youtube_ok ? 'green' : 'red'}`}>
-                        {item.youtube_ok ? 'Работает' : 'Недоступен'}
-                      </span>
-                    </td>
-                    <td className="mono">
-                      {item.avg_latency_ms > 0 ? `${item.avg_latency_ms} мс` : '—'}
-                    </td>
-                    <td style={{ textAlign: 'right' }}>
-                      <button
-                        className={`btn btn-sm ${isBest ? 'btn-primary' : ''}`}
-                        disabled={busy === 'apply-' + item.strategy}
-                        onClick={() => handleApplyStrategy(item.strategy)}
-                      >
-                        {isCurrent && status.zapret_running && <Check size={12} />}
-                        <span>
-                          {isCurrent && status.zapret_running ? 'Активен' : 'Выбрать и включить'}
+          <div className="stack" style={{ gap: 8 }}>
+            <table className="table">
+              <thead>
+                <tr>
+                  <th>Батник (стратегия)</th>
+                  <th>Discord</th>
+                  <th>YouTube</th>
+                  <th>Задержка</th>
+                  <th style={{ width: 170 }} />
+                </tr>
+              </thead>
+              <tbody>
+                {visibleBench.map((item, idx) => {
+                  const isBest = idx === 0 && item.discord_ok && item.youtube_ok;
+                  const isCurrent = data.selected_zapret_strategy === item.strategy;
+                  return (
+                    <tr key={item.strategy}>
+                      <td className="mono">
+                        <div className="row" style={{ gap: 8 }}>
+                          <span>{item.strategy}</span>
+                          {isBest && <span className="badge green">Лучший выбор</span>}
+                        </div>
+                      </td>
+                      <td>
+                        <span className={`badge ${item.discord_ok ? 'green' : 'red'}`}>
+                          {item.discord_ok ? 'Работает' : 'Недоступен'}
                         </span>
-                      </button>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+                      </td>
+                      <td>
+                        <span className={`badge ${item.youtube_ok ? 'green' : 'red'}`}>
+                          {item.youtube_ok ? 'Работает' : 'Недоступен'}
+                        </span>
+                      </td>
+                      <td className="mono">
+                        {item.avg_latency_ms > 0 ? `${item.avg_latency_ms} мс` : '—'}
+                      </td>
+                      <td style={{ textAlign: 'right' }}>
+                        <button
+                          className={`btn btn-sm ${isBest ? 'btn-primary' : ''}`}
+                          disabled={busy === 'apply-' + item.strategy}
+                          onClick={() => handleApplyStrategy(item.strategy)}
+                        >
+                          {isCurrent && status.zapret_running && <Check size={12} />}
+                          <span>
+                            {isCurrent && status.zapret_running ? 'Активен' : 'Выбрать и включить'}
+                          </span>
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+            {hiddenBenchCount > 0 && (
+              <div style={{ display: 'flex', justifyContent: 'center' }}>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() => setBenchExpanded((v) => !v)}
+                >
+                  {benchExpanded ? (
+                    <>
+                      <ChevronUp size={13} />
+                      <span>Скрыть остальные (показаны все {sortedBench.length})</span>
+                    </>
+                  ) : (
+                    <>
+                      <ChevronDown size={13} />
+                      <span>Показать остальные ({hiddenBenchCount})</span>
+                    </>
+                  )}
+                </button>
+              </div>
+            )}
+          </div>
         )}
 
         {testResults && (

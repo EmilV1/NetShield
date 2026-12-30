@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { listen } from '@tauri-apps/api/event';
+import { getCurrentWindow } from '@tauri-apps/api/window';
 import {
   Activity,
   Download,
@@ -8,7 +9,6 @@ import {
   Moon,
   Send,
   Settings,
-  Shield,
   Square,
   Sun,
   Terminal,
@@ -16,6 +16,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { api } from './api';
+import TitleBar from './components/TitleBar';
 import type {
   AppData,
   AppUpdateInfo,
@@ -55,6 +56,20 @@ export default function App() {
   // App self-update banner state
   const [appUpdate, setAppUpdate] = useState<AppUpdateInfo | null>(null);
   const [updatingApp, setUpdatingApp] = useState(false);
+
+  // Window maximized state
+  const [isMaximized, setIsMaximized] = useState(false);
+
+  useEffect(() => {
+    const win = getCurrentWindow();
+    win.isMaximized().then(setIsMaximized).catch(() => {});
+    const unlistenResize = win.onResized(() => {
+      win.isMaximized().then(setIsMaximized).catch(() => {});
+    });
+    return () => {
+      unlistenResize.then((f) => f());
+    };
+  }, []);
 
   const applyVisualPrefs = (theme?: string, uiStyle?: string) => {
     document.documentElement.setAttribute('data-theme', theme || 'dark');
@@ -221,19 +236,17 @@ export default function App() {
       status?.tg_running,
   );
 
-  return (
-    <div className="app-shell">
-      <aside className="sidebar">
-        <div className="brand">
-          <div className="brand-mark">
-            <Shield size={16} strokeWidth={2.1} />
-          </div>
-          <div>
-            <div className="brand-title">NetShield</div>
-            <div className="brand-sub">VPN · Zapret · TG</div>
-          </div>
-        </div>
+  const activeTabLabel =
+    [...mainNav, ...systemNav].find((item) => item.id === tab)?.label ?? 'Обзор';
 
+  return (
+    <div className={`app-shell ${isMaximized ? 'maximized' : ''}`}>
+      <TitleBar
+        tabLabel={activeTabLabel}
+        closeToTray={data?.settings.close_to_tray}
+        isMaximized={isMaximized}
+      />
+      <aside className="sidebar">
         <nav className="nav">
           <div className="nav-group">
             <div className="nav-group-label">Обход и сеть</div>

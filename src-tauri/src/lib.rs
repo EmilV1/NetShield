@@ -68,6 +68,34 @@ pub fn run() {
                 let _ = updater::set_happ_protocol_handler(true);
             }
 
+            // Handle relaunch immediately after self-update
+            let was_updated = std::env::args().any(|a| a == "--updated");
+            if was_updated {
+                if let Some(win) = app.get_webview_window("main") {
+                    let _ = win.show();
+                    let _ = win.unminimize();
+                    let _ = win.set_focus();
+                }
+                let st = state.clone();
+                let app_handle = app.handle().clone();
+                tauri::async_runtime::spawn(async move {
+                    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+                    if let Some(win) = app_handle.get_webview_window("main") {
+                        let _ = win.show();
+                        let _ = win.unminimize();
+                        let _ = win.set_focus();
+                    }
+                    commands::push_log(
+                        &app_handle,
+                        &st,
+                        "system",
+                        "info",
+                        format!("NetShield успешно обновлён до v{}", env!("CARGO_PKG_VERSION")),
+                    )
+                    .await;
+                });
+            }
+
             // Handle cold-start deep-link argument (e.g. opened from browser via happ://)
             if let Some(link) = std::env::args()
                 .skip(1)

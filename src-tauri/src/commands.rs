@@ -1426,7 +1426,11 @@ pub async fn install_app_update(app: AppHandle, state: State<'_, Arc<AppState>>)
     updater::download_and_schedule_update(&download_url).await?;
     // Cleanly stop VPN & reset system proxy before restarting into new binary
     stop_vpn_internal(&app, &state).await;
-    app.exit(0);
+    let app_handle = app.clone();
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+        app_handle.exit(0);
+    });
     Ok(())
 }
 
