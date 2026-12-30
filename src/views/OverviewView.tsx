@@ -10,6 +10,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { api } from '../api';
+import ServerSelect from '../components/ServerSelect';
 import type { AppData, RuntimeStatus, VpnMode } from '../types';
 
 interface Props {
@@ -267,13 +268,12 @@ export default function OverviewView({
               </button>
             </div>
             <div className="row">
-              <select
-                className="select"
-                value={data.selected_server_id || ''}
+              <ServerSelect
+                servers={data.servers}
+                selectedId={data.selected_server_id || selectedServer?.id || null}
+                vpnRunning={status.vpn_running}
                 disabled={vpnBusy}
-                onChange={async (e) => {
-                  const id = e.target.value;
-                  if (!id) return;
+                onSelect={async (id) => {
                   setVpnBusy(true);
                   onError(null);
                   try {
@@ -287,17 +287,7 @@ export default function OverviewView({
                     setVpnBusy(false);
                   }
                 }}
-              >
-                {data.servers.length === 0 && (
-                  <option value="">Нет серверов — добавьте в разделе VPN</option>
-                )}
-                {data.servers.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    [{s.protocol.toUpperCase()}] {s.name}
-                    {s.ping_ms != null ? ` (${s.ping_ms} мс)` : ''}
-                  </option>
-                ))}
-              </select>
+              />
               <button
                 className="btn"
                 title="Проверить реальную задержку через VPN"

@@ -1,5 +1,5 @@
 const PROXIMITY_SELECTOR =
-  '.card, .hero-strip, .btn-power, .style-card, .theme-switch, .stat-chip, .btn, .nav-item';
+  '.card, .hero-strip, .btn-power, .style-card, .theme-switch, .stat-chip, .btn, .nav-item, .server-select-trigger';
 const PROXIMITY_RADIUS = 220;
 
 export function attachProximityEffect(): () => void {

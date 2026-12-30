@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { api } from '../api';
 import type { AppData, GeneratedConfigs, RuntimeStatus, ServerNode } from '../types';
+import { CountryFlag, cleanServerName, detectCountryCode } from '../utils/countryFlag';
 
 interface Props {
   data: AppData;
@@ -59,12 +60,15 @@ export default function VpnView({
   const filteredServers = useMemo(() => {
     const q = search.trim().toLowerCase();
     if (!q) return data.servers;
-    return data.servers.filter(
-      (s) =>
+    return data.servers.filter((s) => {
+      const code = detectCountryCode(s.name)?.toLowerCase() || '';
+      return (
         s.name.toLowerCase().includes(q) ||
         s.address.toLowerCase().includes(q) ||
-        s.protocol.toLowerCase().includes(q),
-    );
+        s.protocol.toLowerCase().includes(q) ||
+        code.includes(q)
+      );
+    });
   }, [data.servers, search]);
 
   const handleAddSub = async () => {
@@ -437,6 +441,7 @@ export default function VpnView({
                   }`}
                   title={isSelected ? 'Выбран' : ''}
                 />
+                <CountryFlag code={detectCountryCode(node.name)} />
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div
                     style={{
@@ -446,7 +451,7 @@ export default function VpnView({
                       textOverflow: 'ellipsis',
                     }}
                   >
-                    {node.name}
+                    {cleanServerName(node.name)}
                   </div>
                   <div className="dim mono" style={{ fontSize: 11.5 }}>
                     {node.address}:{node.port}
