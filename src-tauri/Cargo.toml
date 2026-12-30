@@ -1,0 +1,34 @@
+[package]
+name = "netshield"
+version = "1.0.0"
+description = "Universal VPN (Xray/sing-box) & Zapret DPI bypass manager"
+authors = ["NetShield"]
+edition = "2021"
+
+[lib]
+name = "netshield_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["tray-icon"] }
+tauri-plugin-dialog = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["full"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }
+base64 = "0.22"
+url = "2"
+uuid = { version = "1", features = ["v4"] }
+chrono = { version = "0.4", features = ["serde"] }
+winreg = "0.52"
+windows-sys = { version = "0.59", features = [
+  "Win32_Networking_WinInet",
+  "Win32_Foundation",
+  "Win32_Security",
+  "Win32_System_Threading",
+  "Win32_System_ProcessStatus",
+] }
+dirs = "5"

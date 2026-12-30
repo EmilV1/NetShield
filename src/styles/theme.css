@@ -1,0 +1,243 @@
+:root {
+  --mono: 'Cascadia Mono', 'JetBrains Mono', Consolas, monospace;
+  --sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --radius-card: 12px;
+  --radius-ctrl: 8px;
+  --radius-sm: 6px;
+}
+
+/* ==================== STYLE 1: OBSIDIAN COBALT (default) ==================== */
+[data-theme='dark'],
+[data-theme='dark'][data-style='obsidian'] {
+  --bg: #090B0F;
+  --bg-sidebar: #0D1016;
+  --bg-card: #121620;
+  --bg-elevated: #181D2A;
+  --bg-hover: #1D2332;
+  --bg-input: #0B0E14;
+
+  --border: #1F2636;
+  --border-strong: #2E384F;
+
+  --text: #F0F3F8;
+  --text-secondary: #94A0B8;
+  --text-muted: #616D85;
+
+  --accent: #3B82F6;
+  --accent-text: #FFFFFF;
+  --accent-hover: #2563EB;
+  --brand-accent: #3B82F6;
+  --brand-accent-soft: rgba(59, 130, 246, 0.14);
+
+  --green: #22C55E;
+  --green-soft: rgba(34, 197, 94, 0.13);
+  --amber: #F59E0B;
+  --amber-soft: rgba(245, 158, 11, 0.13);
+  --red: #EF4444;
+  --red-soft: rgba(239, 68, 68, 0.13);
+
+  --shadow-card: 0 2px 10px rgba(0, 0, 0, 0.28);
+  --card-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  --radius-card: 12px;
+  --radius-ctrl: 8px;
+}
+
+[data-theme='light'],
+[data-theme='light'][data-style='obsidian'] {
+  --bg: #F3F5F9;
+  --bg-sidebar: #FFFFFF;
+  --bg-card: #FFFFFF;
+  --bg-elevated: #EEF1F7;
+  --bg-hover: #E6EAF2;
+  --bg-input: #F6F8FC;
+
+  --border: #DCE2EE;
+  --border-strong: #C3CCE0;
+
+  --text: #0F172A;
+  --text-secondary: #4B576E;
+  --text-muted: #7C889F;
+
+  --accent: #2563EB;
+  --accent-text: #FFFFFF;
+  --accent-hover: #1D4ED8;
+  --brand-accent: #2563EB;
+  --brand-accent-soft: rgba(37, 99, 235, 0.10);
+
+  --green: #16A34A;
+  --green-soft: rgba(22, 163, 74, 0.10);
+  --amber: #D97706;
+  --amber-soft: rgba(217, 119, 6, 0.10);
+  --red: #DC2626;
+  --red-soft: rgba(220, 38, 38, 0.10);
+
+  --shadow-card: 0 1px 4px rgba(15, 23, 42, 0.06);
+  --card-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  --radius-card: 12px;
+  --radius-ctrl: 8px;
+}
+
+/* ==================== STYLE 2: NORDIC EMERALD ==================== */
+[data-theme='dark'][data-style='emerald'] {
+  --bg: #080E0C;
+  --bg-sidebar: #0C1411;
+  --bg-card: #111B17;
+  --bg-elevated: #17241F;
+  --bg-hover: #1C2C26;
+  --bg-input: #0A110E;
+
+  --border: #1E3028;
+  --border-strong: #2C463B;
+
+  --text: #ECF5F1;
+  --text-secondary: #8FA89C;
+  --text-muted: #5C7569;
+
+  --accent: #10B981;
+  --accent-text: #04110C;
+  --accent-hover: #059669;
+  --brand-accent: #10B981;
+  --brand-accent-soft: rgba(16, 185, 129, 0.14);
+
+  --shadow-card: 0 2px 10px rgba(0, 0, 0, 0.30);
+  --card-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  --radius-card: 12px;
+  --radius-ctrl: 8px;
+}
+
+[data-theme='light'][data-style='emerald'] {
+  --bg: #F2F7F5;
+  --bg-sidebar: #FFFFFF;
+  --bg-card: #FFFFFF;
+  --bg-elevated: #E9F2EE;
+  --bg-hover: #E0ECE7;
+  --bg-input: #F5F9F7;
+
+  --border: #D4E4DC;
+  --border-strong: #B6CEC2;
+
+  --text: #0D1F18;
+  --text-secondary: #486357;
+  --text-muted: #769184;
+
+  --accent: #059669;
+  --accent-text: #FFFFFF;
+  --accent-hover: #047857;
+  --brand-accent: #059669;
+  --brand-accent-soft: rgba(5, 150, 105, 0.10);
+
+  --shadow-card: 0 1px 4px rgba(13, 31, 24, 0.06);
+  --card-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  --radius-card: 12px;
+  --radius-ctrl: 8px;
+}
+
+/* ==================== STYLE 3: AMBER STUDIO ==================== */
+[data-theme='dark'][data-style='amber'] {
+  --bg: #0E0C0A;
+  --bg-sidebar: #14110E;
+  --bg-card: #1A1612;
+  --bg-elevated: #231D18;
+  --bg-hover: #2B241E;
+  --bg-input: #110E0C;
+
+  --border: #2D261F;
+  --border-strong: #42372C;
+
+  --text: #F7F2EC;
+  --text-secondary: #ACA092;
+  --text-muted: #7A6E61;
+
+  --accent: #F59E0B;
+  --accent-text: #140D02;
+  --accent-hover: #D97706;
+  --brand-accent: #F59E0B;
+  --brand-accent-soft: rgba(245, 158, 11, 0.14);
+
+  --shadow-card: 0 2px 10px rgba(0, 0, 0, 0.32);
+  --card-highlight: inset 0 1px 0 rgba(255, 240, 220, 0.05);
+  --radius-card: 12px;
+  --radius-ctrl: 8px;
+}
+
+[data-theme='light'][data-style='amber'] {
+  --bg: #F8F5F0;
+  --bg-sidebar: #FFFFFF;
+  --bg-card: #FFFFFF;
+  --bg-elevated: #F2ECE3;
+  --bg-hover: #E9E1D5;
+  --bg-input: #FAF8F5;
+
+  --border: #E5DBCE;
+  --border-strong: #CFC0AD;
+
+  --text: #1F1811;
+  --text-secondary: #635547;
+  --text-muted: #8F8070;
+
+  --accent: #D97706;
+  --accent-text: #FFFFFF;
+  --accent-hover: #B45309;
+  --brand-accent: #D97706;
+  --brand-accent-soft: rgba(217, 119, 6, 0.10);
+
+  --shadow-card: 0 1px 4px rgba(31, 24, 17, 0.06);
+  --card-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  --radius-card: 12px;
+  --radius-ctrl: 8px;
+}
+
+/* ==================== STYLE 4: LINEAR MONO ==================== */
+[data-theme='dark'][data-style='mono'] {
+  --bg: #0D0F12;
+  --bg-sidebar: #111318;
+  --bg-card: #15181F;
+  --bg-elevated: #1A1E27;
+  --bg-hover: #1C2029;
+  --bg-input: #0F1116;
+
+  --border: #242936;
+  --border-strong: #313849;
+
+  --text: #ECEEF2;
+  --text-secondary: #9AA2B4;
+  --text-muted: #687084;
+
+  --accent: #ECEEF2;
+  --accent-text: #0D0F12;
+  --accent-hover: #D6DAE3;
+  --brand-accent: #ECEEF2;
+  --brand-accent-soft: rgba(236, 238, 242, 0.10);
+
+  --shadow-card: none;
+  --card-highlight: none;
+  --radius-card: 8px;
+  --radius-ctrl: 6px;
+}
+
+[data-theme='light'][data-style='mono'] {
+  --bg: #F6F7F9;
+  --bg-sidebar: #FFFFFF;
+  --bg-card: #FFFFFF;
+  --bg-elevated: #F2F4F7;
+  --bg-hover: #EFF1F5;
+  --bg-input: #F8F9FB;
+
+  --border: #E2E5EC;
+  --border-strong: #CBD1DC;
+
+  --text: #111318;
+  --text-secondary: #525A6B;
+  --text-muted: #80899B;
+
+  --accent: #14171D;
+  --accent-text: #FFFFFF;
+  --accent-hover: #262B35;
+  --brand-accent: #14171D;
+  --brand-accent-soft: rgba(20, 23, 29, 0.08);
+
+  --shadow-card: none;
+  --card-highlight: none;
+  --radius-card: 8px;
+  --radius-ctrl: 6px;
+}

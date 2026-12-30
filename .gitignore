@@ -1,0 +1,18 @@
+# Dependencies & build outputs
+node_modules/
+dist/
+src-tauri/target/
+src-tauri/gen/
+
+# Portable release archives & bundled third-party binaries
+# (distributed via GitHub Releases, not stored in git history)
+release-share/
+src-tauri/resources/
+
+# OS & editor artifacts
+.DS_Store
+Thumbs.db
+*.log
+*.tmp
+.vscode/
+.idea/
