@@ -1472,10 +1472,49 @@ pub async fn check_app_update() -> Result<AppUpdateInfo, String> {
 
 #[tauri::command]
 pub async fn install_app_update(app: AppHandle, state: State<'_, Arc<AppState>>) -> Result<(), String> {
-    let info = updater::check_app_update().await?;
-    let download_url = info
-        .download_url
-        .ok_or_else(|| "В релизе на GitHub не найден .zip архив".to_string())?;
+    let _ = app.emit(
+        "app-update-progress",
+        crate::models::AppUpdateProgress {
+            stage: "checking".to_string(),
+            downloaded_bytes: 0,
+            total_bytes: 0,
+            percent: 0,
+            message: "Проверка релиза на GitHub…".to_string(),
+        },
+    );
+    let info = match updater::check_app_update().await {
+        Ok(i) => i,
+        Err(e) => {
+            let _ = app.emit(
+                "app-update-progress",
+                crate::models::AppUpdateProgress {
+                    stage: "error".to_string(),
+                    downloaded_bytes: 0,
+                    total_bytes: 0,
+                    percent: 0,
+                    message: e.clone(),
+                },
+            );
+            return Err(e);
+        }
+    };
+    let download_url = match info.download_url {
+        Some(u) => u,
+        None => {
+            let msg = "В релизе на GitHub не найден .zip архив".to_string();
+            let _ = app.emit(
+                "app-update-progress",
+                crate::models::AppUpdateProgress {
+                    stage: "error".to_string(),
+                    downloaded_bytes: 0,
+                    total_bytes: 0,
+                    percent: 0,
+                    message: msg.clone(),
+                },
+            );
+            return Err(msg);
+        }
+    };
     push_log(
         &app,
         &state,
@@ -1484,7 +1523,24 @@ pub async fn install_app_update(app: AppHandle, state: State<'_, Arc<AppState>>)
         format!("Загрузка обновления NetShield v{}…", info.latest_version),
     )
     .await;
-    updater::download_and_schedule_update(&download_url).await?;
+    let app_prog = app.clone();
+    if let Err(e) = updater::download_and_schedule_update(&download_url, |p| {
+        let _ = app_prog.emit("app-update-progress", p);
+    })
+    .await
+    {
+        let _ = app.emit(
+            "app-update-progress",
+            crate::models::AppUpdateProgress {
+                stage: "error".to_string(),
+                downloaded_bytes: 0,
+                total_bytes: 0,
+                percent: 0,
+                message: e.clone(),
+            },
+        );
+        return Err(e);
+    }
     // Cleanly stop VPN & reset system proxy before restarting into new binary
     stop_vpn_internal(&app, &state).await;
     let app_handle = app.clone();

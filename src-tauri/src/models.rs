@@ -472,6 +472,15 @@ pub struct AppUpdateInfo {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AppUpdateProgress {
+    pub stage: String, // "checking" | "downloading" | "extracting" | "installing" | "error"
+    pub downloaded_bytes: u64,
+    pub total_bytes: u64,
+    pub percent: u8,
+    pub message: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BenchmarkStateSnapshot {
     pub running: bool,
     pub progress: Option<BenchmarkProgress>,

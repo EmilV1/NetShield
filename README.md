@@ -12,12 +12,12 @@
 
 Ничего дополнительно устанавливать **не нужно** (ни Happ, ни Zapret, ни TgWsProxy) — все движки уже внутри архива.
 
-- **[Скачать NetShield v1.5.0 (Windows x64 Portable)](https://github.com/EmilV1/NetShield/releases/latest/download/NetShield-1.5.0-Portable.zip)** (~61 МБ)
+- **[Скачать NetShield v1.5.1 (Windows x64 Portable)](https://github.com/EmilV1/NetShield/releases/latest/download/NetShield-1.5.1-Portable.zip)** (~61 МБ)
 - [Все релизы](https://github.com/EmilV1/NetShield/releases/latest)
 
 ### Быстрый старт за 30 секунд
 
-1. Скачай и распакуй `NetShield-1.5.0-Portable.zip` **целиком** в любую папку (например, `C:\NetShield`).  
+1. Скачай и распакуй `NetShield-1.5.1-Portable.zip` **целиком** в любую папку (например, `C:\NetShield`).  
    Не запускай `NetShield.exe` прямо из архива и не отделяй его от папки `resources`.
 2. *(По желанию)* Запусти **`Создать ярлык на рабочем столе.bat`**.
 3. Запусти **`NetShield.exe`** и подтверди запрос прав администратора (нужны для драйверов `WinDivert` и `TUN`-режима VPN).

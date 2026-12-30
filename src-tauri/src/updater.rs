@@ -1,4 +1,4 @@
-use crate::models::AppUpdateInfo;
+use crate::models::{AppUpdateInfo, AppUpdateProgress};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -189,12 +189,28 @@ if (-not $launched) {{
 }
 
 #[cfg(target_os = "windows")]
-pub async fn download_and_schedule_update(download_url: &str) -> Result<(), String> {
+pub async fn download_and_schedule_update<F>(
+    download_url: &str,
+    mut on_progress: F,
+) -> Result<(), String>
+where
+    F: FnMut(AppUpdateProgress),
+{
+    use std::io::Write;
     use std::os::windows::process::CommandExt;
     use std::process::Command;
+    use std::time::Instant;
 
     const CREATE_NO_WINDOW: u32 = 0x08000000;
     const CREATE_NEW_PROCESS_GROUP: u32 = 0x00000200;
+
+    on_progress(AppUpdateProgress {
+        stage: "checking".to_string(),
+        downloaded_bytes: 0,
+        total_bytes: 0,
+        percent: 0,
+        message: "Подготовка загрузки обновления…".to_string(),
+    });
 
     let temp_root = std::env::temp_dir().join("netshield_self_update");
     let _ = fs::remove_dir_all(&temp_root);
@@ -204,12 +220,12 @@ pub async fn download_and_schedule_update(download_url: &str) -> Result<(), Stri
     let extract_dir = temp_root.join("extracted");
 
     let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(120))
+        .timeout(Duration::from_secs(180))
         .user_agent("NetShield-Updater/1.0")
         .build()
         .map_err(|e| e.to_string())?;
 
-    let resp = client
+    let mut resp = client
         .get(download_url)
         .send()
         .await
@@ -217,25 +233,85 @@ pub async fn download_and_schedule_update(download_url: &str) -> Result<(), Stri
     if !resp.status().is_success() {
         return Err(format!("Ошибка скачивания архива: HTTP {}", resp.status()));
     }
-    let bytes = resp.bytes().await.map_err(|e| e.to_string())?;
-    if bytes.len() < 1_000_000 {
+
+    let total_bytes = resp.content_length().unwrap_or(0);
+    let mut downloaded_bytes: u64 = 0;
+    let mut file = fs::File::create(&zip_path).map_err(|e| format!("Ошибка создания файла: {e}"))?;
+    let mut last_emit = Instant::now() - Duration::from_secs(1);
+
+    let fmt_mb = |b: u64| format!("{:.1}", (b as f64) / (1024.0 * 1024.0));
+
+    while let Some(chunk) = resp
+        .chunk()
+        .await
+        .map_err(|e| format!("Ошибка при скачивании обновления: {e}"))?
+    {
+        file.write_all(&chunk)
+            .map_err(|e| format!("Ошибка записи архива: {e}"))?;
+        downloaded_bytes += chunk.len() as u64;
+
+        if last_emit.elapsed() >= Duration::from_millis(120)
+            || (total_bytes > 0 && downloaded_bytes >= total_bytes)
+        {
+            last_emit = Instant::now();
+            let percent = if total_bytes > 0 {
+                ((downloaded_bytes as f64 / total_bytes as f64) * 100.0).min(100.0) as u8
+            } else {
+                0
+            };
+            let message = if total_bytes > 0 {
+                format!(
+                    "Скачивание обновления… {} / {} МБ",
+                    fmt_mb(downloaded_bytes),
+                    fmt_mb(total_bytes)
+                )
+            } else {
+                format!("Скачивание обновления… {} МБ", fmt_mb(downloaded_bytes))
+            };
+            on_progress(AppUpdateProgress {
+                stage: "downloading".to_string(),
+                downloaded_bytes,
+                total_bytes,
+                percent,
+                message,
+            });
+        }
+    }
+    file.flush().map_err(|e| e.to_string())?;
+    drop(file);
+
+    if downloaded_bytes < 1_000_000 {
         return Err("Скачанный архив обновления слишком мал".to_string());
     }
-    fs::write(&zip_path, &bytes).map_err(|e| e.to_string())?;
 
-    let ps_extract = Command::new("powershell.exe")
-        .args([
-            "-NoProfile",
-            "-Command",
-            &format!(
-                "Expand-Archive -LiteralPath '{}' -DestinationPath '{}' -Force",
-                zip_path.to_string_lossy().replace('\'', "''"),
-                extract_dir.to_string_lossy().replace('\'', "''")
-            ),
-        ])
-        .creation_flags(CREATE_NO_WINDOW)
-        .output()
-        .map_err(|e| format!("Ошибка запуска распаковки: {e}"))?;
+    // Final download tick at 100%
+    on_progress(AppUpdateProgress {
+        stage: "extracting".to_string(),
+        downloaded_bytes,
+        total_bytes: total_bytes.max(downloaded_bytes),
+        percent: 100,
+        message: "Распаковка архива обновления…".to_string(),
+    });
+
+    let zip_path_clone = zip_path.clone();
+    let extract_dir_clone = extract_dir.clone();
+    let ps_extract = tokio::task::spawn_blocking(move || {
+        Command::new("powershell.exe")
+            .args([
+                "-NoProfile",
+                "-Command",
+                &format!(
+                    "Expand-Archive -LiteralPath '{}' -DestinationPath '{}' -Force",
+                    zip_path_clone.to_string_lossy().replace('\'', "''"),
+                    extract_dir_clone.to_string_lossy().replace('\'', "''")
+                ),
+            ])
+            .creation_flags(CREATE_NO_WINDOW)
+            .output()
+    })
+    .await
+    .map_err(|e| format!("Ошибка потока распаковки: {e}"))?
+    .map_err(|e| format!("Ошибка запуска распаковки: {e}"))?;
 
     if !ps_extract.status.success() {
         return Err(format!(
@@ -243,6 +319,14 @@ pub async fn download_and_schedule_update(download_url: &str) -> Result<(), Stri
             String::from_utf8_lossy(&ps_extract.stderr).trim()
         ));
     }
+
+    on_progress(AppUpdateProgress {
+        stage: "installing".to_string(),
+        downloaded_bytes,
+        total_bytes: total_bytes.max(downloaded_bytes),
+        percent: 100,
+        message: "Установка и перезапуск NetShield…".to_string(),
+    });
 
     let new_root = find_extracted_app_root(&extract_dir)
         .ok_or_else(|| "В архиве обновления не найден NetShield.exe".to_string())?;
@@ -289,7 +373,13 @@ pub async fn download_and_schedule_update(download_url: &str) -> Result<(), Stri
 }
 
 #[cfg(not(target_os = "windows"))]
-pub async fn download_and_schedule_update(_download_url: &str) -> Result<(), String> {
+pub async fn download_and_schedule_update<F>(
+    _download_url: &str,
+    _on_progress: F,
+) -> Result<(), String>
+where
+    F: FnMut(AppUpdateProgress),
+{
     Err("Доступно только на Windows".to_string())
 }
 

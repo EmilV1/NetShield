@@ -212,6 +212,14 @@ export interface AppUpdateInfo {
   notes: string | null;
 }
 
+export interface AppUpdateProgress {
+  stage: 'checking' | 'downloading' | 'extracting' | 'installing' | 'error' | string;
+  downloaded_bytes: number;
+  total_bytes: number;
+  percent: number;
+  message: string;
+}
+
 export interface BenchmarkStateSnapshot {
   running: boolean;
   progress: BenchmarkProgress | null;

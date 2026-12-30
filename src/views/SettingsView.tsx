@@ -5,6 +5,7 @@ import type {
   AppData,
   AppSettings,
   AppUpdateInfo,
+  AppUpdateProgress,
   HotkeyConfig,
   RuntimeStatus,
   UiStyle,
@@ -14,6 +15,9 @@ interface Props {
   data: AppData;
   status: RuntimeStatus;
   appUpdate: AppUpdateInfo | null;
+  updatingApp: boolean;
+  updateProgress: AppUpdateProgress | null;
+  onInstallAppUpdate: () => Promise<void>;
   onAppUpdateChange: (info: AppUpdateInfo | null) => void;
   onDataChange: (d: AppData) => void;
   onError: (msg: string | null) => void;
@@ -119,6 +123,9 @@ export default function SettingsView({
   data,
   status,
   appUpdate,
+  updatingApp,
+  updateProgress,
+  onInstallAppUpdate,
   onAppUpdateChange,
   onDataChange,
   onError,
@@ -483,7 +490,7 @@ export default function SettingsView({
         <div className="row" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
           <div className="kv-grid" style={{ flex: 1 }}>
             <span className="dim">Версия</span>
-            <span className="mono">NetShield 1.5.0</span>
+            <span className="mono">NetShield 1.5.1</span>
             <span className="dim">Права процесса</span>
             <span>
               {status.is_admin ? 'Администратор (WinDivert/TUN доступны)' : 'Обычный пользователь'}
@@ -522,10 +529,23 @@ export default function SettingsView({
             {appUpdate?.has_update && (
               <button
                 className="btn btn-primary"
-                onClick={() => api.installAppUpdate().catch((e) => onError(String(e)))}
+                disabled={updatingApp}
+                onClick={onInstallAppUpdate}
               >
                 <Download size={13} />
-                <span>Обновить до v{appUpdate.latest_version}</span>
+                <span>
+                  {updatingApp && updateProgress
+                    ? updateProgress.stage === 'downloading'
+                      ? updateProgress.total_bytes > 0
+                        ? `Скачивание ${updateProgress.percent}%`
+                        : 'Скачивание…'
+                      : updateProgress.stage === 'extracting'
+                      ? 'Распаковка…'
+                      : updateProgress.stage === 'installing'
+                      ? 'Перезапуск…'
+                      : 'Подготовка…'
+                    : `Обновить до v${appUpdate.latest_version}`}
+                </span>
               </button>
             )}
           </div>

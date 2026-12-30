@@ -21,6 +21,7 @@ import { attachProximityEffect } from './utils/proximity';
 import type {
   AppData,
   AppUpdateInfo,
+  AppUpdateProgress,
   BenchmarkProgress,
   LogEntry,
   RuntimeStatus,
@@ -57,6 +58,7 @@ export default function App() {
   // App self-update banner state
   const [appUpdate, setAppUpdate] = useState<AppUpdateInfo | null>(null);
   const [updatingApp, setUpdatingApp] = useState(false);
+  const [updateProgress, setUpdateProgress] = useState<AppUpdateProgress | null>(null);
 
   // Window maximized state
   const [isMaximized, setIsMaximized] = useState(false);
@@ -186,6 +188,16 @@ export default function App() {
       },
     );
 
+    const unlistenUpdateProg = listen<AppUpdateProgress>('app-update-progress', (ev) => {
+      const p = ev.payload;
+      setUpdateProgress(p);
+      if (p.stage === 'error') {
+        setUpdatingApp(false);
+      } else {
+        setUpdatingApp(true);
+      }
+    });
+
     const updateTimer = window.setTimeout(() => {
       api
         .checkAppUpdate()
@@ -208,6 +220,7 @@ export default function App() {
       unlistenBench.then((f) => f());
       unlistenDeepLink.then((f) => f());
       unlistenPing.then((f) => f());
+      unlistenUpdateProg.then((f) => f());
     };
   }, [refreshAll, refreshStatus]);
 
@@ -230,13 +243,33 @@ export default function App() {
 
   const handleInstallAppUpdate = async () => {
     setUpdatingApp(true);
+    setUpdateProgress({
+      stage: 'checking',
+      downloaded_bytes: 0,
+      total_bytes: 0,
+      percent: 0,
+      message: 'Подготовка обновления…',
+    });
     setError(null);
     try {
       await api.installAppUpdate();
     } catch (e) {
       setError(String(e));
       setUpdatingApp(false);
+      setUpdateProgress(null);
     }
+  };
+
+  const getUpdateButtonLabel = (fallback: string) => {
+    if (!updatingApp || !updateProgress) return fallback;
+    if (updateProgress.stage === 'downloading') {
+      return updateProgress.total_bytes > 0
+        ? `Скачивание ${updateProgress.percent}%`
+        : 'Скачивание…';
+    }
+    if (updateProgress.stage === 'extracting') return 'Распаковка…';
+    if (updateProgress.stage === 'installing') return 'Перезапуск…';
+    return 'Подготовка…';
   };
 
   const mainNav: { id: Tab; label: string; icon: typeof Activity; activeDot?: boolean }[] = [
@@ -336,9 +369,7 @@ export default function App() {
               onClick={handleInstallAppUpdate}
             >
               <span>
-                {updatingApp
-                  ? 'Обновление…'
-                  : `Обновить v${appUpdate.latest_version}`}
+                {getUpdateButtonLabel(`Обновить v${appUpdate.latest_version}`)}
               </span>
               <Download size={14} />
             </button>
@@ -367,6 +398,45 @@ export default function App() {
       </aside>
 
       <main className="main-area">
+        {updatingApp && updateProgress && (
+          <div className="update-progress-banner">
+            <div className="row" style={{ justifyContent: 'space-between', gap: 10 }}>
+              <div className="row" style={{ gap: 8 }}>
+                <Download size={15} style={{ color: 'var(--brand-accent)' }} />
+                <span style={{ fontWeight: 600 }}>
+                  Обновление NetShield
+                  {appUpdate?.latest_version ? ` v${appUpdate.latest_version}` : ''}
+                </span>
+                <span className="dim" style={{ fontSize: 12 }}>
+                  {updateProgress.message}
+                </span>
+              </div>
+              <span className="badge mono" style={{ color: 'var(--brand-accent)' }}>
+                {updateProgress.stage === 'downloading' && updateProgress.total_bytes > 0
+                  ? `${updateProgress.percent}%`
+                  : updateProgress.stage === 'extracting'
+                  ? 'Распаковка'
+                  : updateProgress.stage === 'installing'
+                  ? 'Установка'
+                  : 'Подготовка'}
+              </span>
+            </div>
+            <div className="update-progress-track">
+              <div
+                className={`update-progress-fill ${
+                  updateProgress.stage === 'downloading' && updateProgress.total_bytes > 0
+                    ? ''
+                    : 'indeterminate'
+                }`}
+                style={
+                  updateProgress.stage === 'downloading' && updateProgress.total_bytes > 0
+                    ? { width: `${Math.max(2, updateProgress.percent)}%` }
+                    : undefined
+                }
+              />
+            </div>
+          </div>
+        )}
         {notice && (
           <div className="banner ok">
             <span>{notice}</span>
@@ -452,6 +522,9 @@ export default function App() {
                 data={data}
                 status={status}
                 appUpdate={appUpdate}
+                updatingApp={updatingApp}
+                updateProgress={updateProgress}
+                onInstallAppUpdate={handleInstallAppUpdate}
                 onAppUpdateChange={setAppUpdate}
                 onDataChange={setData}
                 onError={setError}
@@ -513,14 +586,28 @@ export default function App() {
         {appUpdate?.has_update && (
           <button
             className="btn btn-sm btn-primary"
-            style={{ padding: '2px 8px', fontSize: 11 }}
+            style={{ padding: '2px 8px', fontSize: 11, gap: 6 }}
             disabled={updatingApp}
             onClick={handleInstallAppUpdate}
           >
             <Download size={11} />
-            <span>
-              {updatingApp ? 'Обновление…' : `Доступно v${appUpdate.latest_version}`}
-            </span>
+            <span>{getUpdateButtonLabel(`Доступно v${appUpdate.latest_version}`)}</span>
+            {updatingApp && updateProgress && (
+              <span className="status-progress-mini">
+                <span
+                  className={`update-progress-fill ${
+                    updateProgress.stage === 'downloading' && updateProgress.total_bytes > 0
+                      ? ''
+                      : 'indeterminate'
+                  }`}
+                  style={
+                    updateProgress.stage === 'downloading' && updateProgress.total_bytes > 0
+                      ? { width: `${Math.max(4, updateProgress.percent)}%` }
+                      : undefined
+                  }
+                />
+              </span>
+            )}
           </button>
         )}
         <span className="status-bar-item">
