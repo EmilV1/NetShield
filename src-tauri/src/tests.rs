@@ -277,3 +277,12 @@ fn test_semver_comparison() {
     assert!(!is_newer_version("1.0.0", "1.0.0"));
     assert!(!is_newer_version("1.0.0", "1.1.0"));
 }
+
+#[test]
+fn test_hotkey_parsing() {
+    use crate::hotkeys::parse_shortcut;
+    assert!(parse_shortcut("Ctrl+Alt+V").is_ok());
+    assert!(parse_shortcut("F9").is_ok());
+    assert!(parse_shortcut("Alt+Shift+Digit1").is_ok());
+    assert!(parse_shortcut("").is_err());
+}

@@ -61,6 +61,15 @@ export interface ZapretGameFilter {
   udp_range: string;
 }
 
+export interface HotkeyConfig {
+  enabled: boolean;
+  toggle_vpn: string;
+  toggle_zapret: string;
+  toggle_tg: string;
+  clean_internet: string;
+  toggle_window: string;
+}
+
 export interface AppSettings {
   theme: 'dark' | 'light';
   ui_style: UiStyle;
@@ -74,6 +83,7 @@ export interface AppSettings {
   exclusive_mode: boolean;
   keep_tg_on_exit: boolean;
   intercept_happ_links: boolean;
+  hotkeys: HotkeyConfig;
 }
 
 export interface AppData {

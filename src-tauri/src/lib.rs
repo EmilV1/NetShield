@@ -1,4 +1,5 @@
 pub mod commands;
+pub mod hotkeys;
 pub mod models;
 pub mod parser;
 pub mod storage;
@@ -37,8 +38,28 @@ pub fn run() {
             }
         }))
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .manage(state.clone())
         .setup(move |app| {
+            // Register global hotkeys
+            let hotkeys_cfg = tauri::async_runtime::block_on(async {
+                state.data.lock().await.settings.hotkeys.clone()
+            });
+            if let Err(e) = hotkeys::apply_hotkeys(app.handle(), &state, &hotkeys_cfg) {
+                let st = state.clone();
+                let app_handle = app.handle().clone();
+                tauri::async_runtime::spawn(async move {
+                    commands::push_log(
+                        &app_handle,
+                        &st,
+                        "system",
+                        "warn",
+                        format!("Горячие клавиши: {e}"),
+                    )
+                    .await;
+                });
+            }
+
             // Register/refresh happ:// protocol handler if enabled
             let intercept_happ = tauri::async_runtime::block_on(async {
                 state.data.lock().await.settings.intercept_happ_links
@@ -237,6 +258,7 @@ pub fn run() {
             commands::get_zapret_benchmark_state,
             commands::check_app_update,
             commands::install_app_update,
+            commands::set_hotkeys_paused,
             commands::get_tg_config,
             commands::save_tg_config,
             commands::generate_tg_secret,

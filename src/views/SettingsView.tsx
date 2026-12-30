@@ -1,7 +1,14 @@
-import { useState } from 'react';
-import { Download, RefreshCw } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Download, Keyboard, RefreshCw, RotateCcw, X } from 'lucide-react';
 import { api } from '../api';
-import type { AppData, AppSettings, AppUpdateInfo, RuntimeStatus, UiStyle } from '../types';
+import type {
+  AppData,
+  AppSettings,
+  AppUpdateInfo,
+  HotkeyConfig,
+  RuntimeStatus,
+  UiStyle,
+} from '../types';
 
 interface Props {
   data: AppData;
@@ -10,6 +17,65 @@ interface Props {
   onAppUpdateChange: (info: AppUpdateInfo | null) => void;
   onDataChange: (d: AppData) => void;
   onError: (msg: string | null) => void;
+}
+
+const DEFAULT_HOTKEYS: HotkeyConfig = {
+  enabled: true,
+  toggle_vpn: 'Ctrl+Alt+V',
+  toggle_zapret: 'Ctrl+Alt+Z',
+  toggle_tg: 'Ctrl+Alt+T',
+  clean_internet: 'Ctrl+Alt+C',
+  toggle_window: '',
+};
+
+type HotkeyField =
+  | 'toggle_vpn'
+  | 'toggle_zapret'
+  | 'toggle_tg'
+  | 'clean_internet'
+  | 'toggle_window';
+
+const HOTKEY_ROWS: { field: HotkeyField; label: string; desc: string }[] = [
+  { field: 'toggle_vpn', label: 'Переключить VPN', desc: 'Включить или выключить VPN' },
+  { field: 'toggle_zapret', label: 'Переключить Zapret', desc: 'Включить или остановить службу Zapret' },
+  { field: 'toggle_tg', label: 'Переключить Telegram', desc: 'Включить или остановить Telegram WS-прокси' },
+  { field: 'clean_internet', label: 'Чистый интернет', desc: 'Выключить сразу все обходы' },
+  { field: 'toggle_window', label: 'Показать / скрыть окно', desc: 'Развернуть или спрятать NetShield в трей' },
+];
+
+function keyEventToShortcut(e: KeyboardEvent): string | null {
+  const ignore = new Set(['Control', 'Alt', 'Shift', 'Meta', 'OS']);
+  if (ignore.has(e.key)) return null;
+
+  const mods: string[] = [];
+  if (e.ctrlKey) mods.push('Ctrl');
+  if (e.altKey) mods.push('Alt');
+  if (e.shiftKey) mods.push('Shift');
+  if (e.metaKey) mods.push('Super');
+
+  let key = '';
+  const code = e.code;
+  if (code.startsWith('Key') && code.length === 4) {
+    key = code.slice(3).toUpperCase();
+  } else if (code.startsWith('Digit') && code.length === 6) {
+    key = code.slice(5);
+  } else if (/^F([1-9]|1[0-2])$/.test(code)) {
+    key = code;
+  } else if (code.startsWith('Numpad')) {
+    key = code;
+  } else if (
+    ['Pause', 'ScrollLock', 'Insert', 'Home', 'End', 'PageUp', 'PageDown', 'Space', 'Delete'].includes(
+      code,
+    )
+  ) {
+    key = code;
+  } else if (e.key.length === 1 && /[a-zA-Z0-9]/.test(e.key)) {
+    key = e.key.toUpperCase();
+  } else {
+    key = e.key;
+  }
+
+  return [...mods, key].join('+');
 }
 
 const STYLE_OPTIONS: {
@@ -62,6 +128,9 @@ export default function SettingsView({
   const [saved, setSaved] = useState(false);
   const [checkingUpd, setCheckingUpd] = useState(false);
   const [updMsg, setUpdMsg] = useState<string | null>(null);
+  const [recordingField, setRecordingField] = useState<HotkeyField | null>(null);
+
+  const hotkeys: HotkeyConfig = data.settings.hotkeys || DEFAULT_HOTKEYS;
 
   const updateSettings = async (patch: Partial<AppSettings>) => {
     const next: AppSettings = { ...data.settings, ...patch };
@@ -78,6 +147,31 @@ export default function SettingsView({
       onError(String(e));
     }
   };
+
+  useEffect(() => {
+    if (!recordingField) return;
+    api.setHotkeysPaused(true).catch(() => {});
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.key === 'Escape') {
+        setRecordingField(null);
+        api.setHotkeysPaused(false).catch(() => {});
+        return;
+      }
+      const combo = keyEventToShortcut(e);
+      if (!combo) return;
+      const nextHotkeys: HotkeyConfig = { ...hotkeys, [recordingField]: combo };
+      setRecordingField(null);
+      updateSettings({ hotkeys: nextHotkeys });
+    };
+
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown, true);
+    };
+  }, [recordingField]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleSavePorts = async () => {
     const s = parseInt(socksPort, 10);
@@ -98,7 +192,7 @@ export default function SettingsView({
       <div className="page-header">
         <div>
           <h1 className="page-title">Настройки</h1>
-          <p className="page-subtitle">Оформление, поведение обходов и параметры Windows</p>
+          <p className="page-subtitle">Оформление, горячие клавиши, поведение обходов и параметры Windows</p>
         </div>
       </div>
 
@@ -157,6 +251,83 @@ export default function SettingsView({
                   <div className="style-sub">{opt.desc}</div>
                 </div>
               </button>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* Global Hotkeys */}
+      <section className="card stack">
+        <div className="row" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
+          <div>
+            <h2 className="card-title">
+              <Keyboard size={15} />
+              <span>Горячие клавиши</span>
+            </h2>
+            <p className="card-desc">
+              Работают глобально в системе — даже когда окно свёрнуто в трей или открыта игра. Можно назначать одиночные клавиши (например <span className="mono">F9</span>) или комбинации (<span className="mono">Ctrl+Alt+V</span>).
+            </p>
+          </div>
+          <div className="row">
+            <button
+              className="btn btn-sm"
+              onClick={() => {
+                setRecordingField(null);
+                updateSettings({ hotkeys: { ...DEFAULT_HOTKEYS, enabled: hotkeys.enabled } });
+              }}
+            >
+              <RotateCcw size={12} />
+              <span>По умолчанию</span>
+            </button>
+            <button
+              className={`toggle ${hotkeys.enabled ? 'on' : ''}`}
+              onClick={() => updateSettings({ hotkeys: { ...hotkeys, enabled: !hotkeys.enabled } })}
+            />
+          </div>
+        </div>
+
+        <div style={{ opacity: hotkeys.enabled ? 1 : 0.5 }}>
+          {HOTKEY_ROWS.map((row) => {
+            const val = hotkeys[row.field];
+            const isRec = recordingField === row.field;
+            return (
+              <div key={row.field} className="switch-row">
+                <div>
+                  <div style={{ fontWeight: 500 }}>{row.label}</div>
+                  <div className="dim" style={{ fontSize: 12 }}>
+                    {row.desc}
+                  </div>
+                </div>
+                <div className="row">
+                  <button
+                    className={`btn btn-sm mono ${isRec ? 'btn-primary' : ''}`}
+                    style={{ minWidth: 150 }}
+                    disabled={!hotkeys.enabled}
+                    onClick={() => {
+                      if (isRec) {
+                        setRecordingField(null);
+                        api.setHotkeysPaused(false).catch(() => {});
+                      } else {
+                        setRecordingField(row.field);
+                      }
+                    }}
+                  >
+                    {isRec
+                      ? 'Нажмите клавишу… (Esc)'
+                      : val || 'Не назначена'}
+                  </button>
+                  {val && !isRec && (
+                    <button
+                      className="btn btn-sm"
+                      title="Очистить клавишу"
+                      disabled={!hotkeys.enabled}
+                      onClick={() => updateSettings({ hotkeys: { ...hotkeys, [row.field]: '' } })}
+                    >
+                      <X size={12} />
+                    </button>
+                  )}
+                </div>
+              </div>
             );
           })}
         </div>
@@ -286,7 +457,7 @@ export default function SettingsView({
         <div className="row" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
           <div className="kv-grid" style={{ flex: 1 }}>
             <span className="dim">Версия</span>
-            <span className="mono">NetShield 1.1.0</span>
+            <span className="mono">NetShield 1.2.0</span>
             <span className="dim">Права процесса</span>
             <span>
               {status.is_admin ? 'Администратор (WinDivert/TUN доступны)' : 'Обычный пользователь'}

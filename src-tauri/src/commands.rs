@@ -1,3 +1,4 @@
+use crate::hotkeys;
 use crate::models::{
     AppData, AppSettings, AppUpdateInfo, BenchmarkProgress, BenchmarkStateSnapshot,
     ConnectivityTestResult, LogEntry, RoutingRule, RuntimeStatus, ServerNode, SplitTunnelConfig,
@@ -1017,6 +1018,7 @@ pub async fn save_settings(
         push_log(&app, &state, "system", "warn", e).await;
     }
 
+    let hotkey_res = hotkeys::apply_hotkeys(&app, &state, &settings.hotkeys);
     let exclusive = settings.exclusive_mode;
     let snapshot = {
         let mut data = state.data.lock().await;
@@ -1024,6 +1026,10 @@ pub async fn save_settings(
         storage::save_app_data(&data)?;
         data.clone()
     };
+
+    if let Err(e) = hotkey_res {
+        push_log(&app, &state, "system", "warn", format!("Горячие клавиши: {e}")).await;
+    }
 
     if exclusive {
         let vpn_running = check_child_running(&mut *state.xray_child.lock().await);
@@ -1575,6 +1581,21 @@ pub async fn handle_deep_link_internal(app: &AppHandle, state: &Arc<AppState>, r
             );
         }
     }
+}
+
+#[tauri::command]
+pub async fn set_hotkeys_paused(
+    app: AppHandle,
+    state: State<'_, Arc<AppState>>,
+    paused: bool,
+) -> Result<(), String> {
+    if paused {
+        hotkeys::unregister_all_hotkeys(&app);
+    } else {
+        let cfg = state.data.lock().await.settings.hotkeys.clone();
+        let _ = hotkeys::apply_hotkeys(&app, &state, &cfg);
+    }
+    Ok(())
 }
 
 // ==================== LOGS ====================

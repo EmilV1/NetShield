@@ -85,6 +85,7 @@ export const api = {
   // Self-update
   checkAppUpdate: () => invoke<AppUpdateInfo>('check_app_update'),
   installAppUpdate: () => invoke<void>('install_app_update'),
+  setHotkeysPaused: (paused: boolean) => invoke<void>('set_hotkeys_paused', { paused }),
 
   // Telegram WS Proxy
   getTgConfig: () => invoke<TgProxyConfig>('get_tg_config'),

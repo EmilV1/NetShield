@@ -167,6 +167,48 @@ pub struct ZapretUpdateInfo {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct HotkeyConfig {
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+    #[serde(default = "default_hk_vpn")]
+    pub toggle_vpn: String,
+    #[serde(default = "default_hk_zapret")]
+    pub toggle_zapret: String,
+    #[serde(default = "default_hk_tg")]
+    pub toggle_tg: String,
+    #[serde(default = "default_hk_clean")]
+    pub clean_internet: String,
+    #[serde(default)]
+    pub toggle_window: String,
+}
+
+fn default_hk_vpn() -> String {
+    "Ctrl+Alt+V".to_string()
+}
+fn default_hk_zapret() -> String {
+    "Ctrl+Alt+Z".to_string()
+}
+fn default_hk_tg() -> String {
+    "Ctrl+Alt+T".to_string()
+}
+fn default_hk_clean() -> String {
+    "Ctrl+Alt+C".to_string()
+}
+
+impl Default for HotkeyConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            toggle_vpn: default_hk_vpn(),
+            toggle_zapret: default_hk_zapret(),
+            toggle_tg: default_hk_tg(),
+            clean_internet: default_hk_clean(),
+            toggle_window: String::new(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AppSettings {
     #[serde(default = "default_theme")]
     pub theme: String,
@@ -192,6 +234,8 @@ pub struct AppSettings {
     pub keep_tg_on_exit: bool,
     #[serde(default = "default_true")]
     pub intercept_happ_links: bool,
+    #[serde(default)]
+    pub hotkeys: HotkeyConfig,
 }
 
 fn default_theme() -> String {
@@ -222,6 +266,7 @@ impl Default for AppSettings {
             exclusive_mode: false,
             keep_tg_on_exit: true,
             intercept_happ_links: true,
+            hotkeys: HotkeyConfig::default(),
         }
     }
 }
