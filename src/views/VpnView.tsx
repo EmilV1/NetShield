@@ -165,20 +165,32 @@ export default function VpnView({
       return;
     }
     const fastest = reachable.reduce((a, b) => (a.ping_ms! <= b.ping_ms! ? a : b));
-    const updated = await api.selectServer(fastest.id);
-    onDataChange(updated);
+    setBusy('connect-' + fastest.id);
+    onError(null);
+    try {
+      const updated = await api.selectServer(fastest.id);
+      onDataChange(updated);
+      await api.startVpn();
+      await onStatusRefresh();
+    } catch (e) {
+      onError(String(e));
+    } finally {
+      setBusy(null);
+    }
   };
 
   const handleSelectServer = async (node: ServerNode) => {
+    setBusy('connect-' + node.id);
+    onError(null);
     try {
       const updated = await api.selectServer(node.id);
       onDataChange(updated);
-      if (status.vpn_running) {
-        await api.startVpn();
-        await onStatusRefresh();
-      }
+      await api.startVpn();
+      await onStatusRefresh();
     } catch (e) {
       onError(String(e));
+    } finally {
+      setBusy(null);
     }
   };
 
@@ -415,7 +427,13 @@ export default function VpnView({
                 onClick={() => handleSelectServer(node)}
               >
                 <span
-                  className={`status-dot ${isSelected ? 'on' : ''}`}
+                  className={`status-dot ${
+                    busy === 'connect-' + node.id
+                      ? 'warn'
+                      : isSelected && status.vpn_running
+                      ? 'on'
+                      : ''
+                  }`}
                   title={isSelected ? 'Выбран' : ''}
                 />
                 <div style={{ flex: 1, minWidth: 0 }}>

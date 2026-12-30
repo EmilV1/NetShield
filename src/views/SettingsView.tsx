@@ -1,10 +1,13 @@
 import { useState } from 'react';
+import { Download, RefreshCw } from 'lucide-react';
 import { api } from '../api';
-import type { AppData, AppSettings, RuntimeStatus, UiStyle } from '../types';
+import type { AppData, AppSettings, AppUpdateInfo, RuntimeStatus, UiStyle } from '../types';
 
 interface Props {
   data: AppData;
   status: RuntimeStatus;
+  appUpdate: AppUpdateInfo | null;
+  onAppUpdateChange: (info: AppUpdateInfo | null) => void;
   onDataChange: (d: AppData) => void;
   onError: (msg: string | null) => void;
 }
@@ -46,10 +49,19 @@ const STYLE_OPTIONS: {
   },
 ];
 
-export default function SettingsView({ data, status, onDataChange, onError }: Props) {
+export default function SettingsView({
+  data,
+  status,
+  appUpdate,
+  onAppUpdateChange,
+  onDataChange,
+  onError,
+}: Props) {
   const [socksPort, setSocksPort] = useState(String(data.settings.socks_port));
   const [httpPort, setHttpPort] = useState(String(data.settings.http_port));
   const [saved, setSaved] = useState(false);
+  const [checkingUpd, setCheckingUpd] = useState(false);
+  const [updMsg, setUpdMsg] = useState<string | null>(null);
 
   const updateSettings = async (patch: Partial<AppSettings>) => {
     const next: AppSettings = { ...data.settings, ...patch };
@@ -154,6 +166,21 @@ export default function SettingsView({ data, status, onDataChange, onError }: Pr
       <section className="card">
         <div className="switch-row">
           <div>
+            <div style={{ fontWeight: 500 }}>Перехватывать ссылки happ://</div>
+            <div className="dim" style={{ fontSize: 12 }}>
+              Ссылки добавления подписки для Happ из браузера и Telegram будут сразу открываться и добавляться в NetShield
+            </div>
+          </div>
+          <button
+            className={`toggle ${data.settings.intercept_happ_links ? 'on' : ''}`}
+            onClick={() =>
+              updateSettings({ intercept_happ_links: !data.settings.intercept_happ_links })
+            }
+          />
+        </div>
+
+        <div className="switch-row">
+          <div>
             <div style={{ fontWeight: 500 }}>Только один обход одновременно</div>
             <div className="dim" style={{ fontSize: 12 }}>
               Запрещает одновременную работу VPN и Zapret — включение одного автоматически выключит другой
@@ -255,19 +282,62 @@ export default function SettingsView({ data, status, onDataChange, onError }: Pr
         </div>
       </section>
 
-      <section className="card">
-        <div className="kv-grid">
-          <span className="dim">Версия</span>
-          <span className="mono">NetShield 1.0.0</span>
-          <span className="dim">Права процесса</span>
-          <span>
-            {status.is_admin ? 'Администратор (WinDivert/TUN доступны)' : 'Обычный пользователь'}
-          </span>
-          <span className="dim">Ядра</span>
-          <span className="mono">
-            Xray 26.7.28 · sing-box 1.12.12 · zapret {status.zapret_version} · tg-ws-proxy {status.tg_version}
-          </span>
+      <section className="card stack">
+        <div className="row" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
+          <div className="kv-grid" style={{ flex: 1 }}>
+            <span className="dim">Версия</span>
+            <span className="mono">NetShield 1.1.0</span>
+            <span className="dim">Права процесса</span>
+            <span>
+              {status.is_admin ? 'Администратор (WinDivert/TUN доступны)' : 'Обычный пользователь'}
+            </span>
+            <span className="dim">Ядра</span>
+            <span className="mono">
+              Xray 26.7.28 · sing-box 1.12.12 · zapret {status.zapret_version} · tg-ws-proxy {status.tg_version}
+            </span>
+          </div>
+          <div className="row">
+            <button
+              className="btn"
+              disabled={checkingUpd}
+              onClick={async () => {
+                setCheckingUpd(true);
+                setUpdMsg(null);
+                onError(null);
+                try {
+                  const info = await api.checkAppUpdate();
+                  onAppUpdateChange(info);
+                  setUpdMsg(
+                    info.has_update
+                      ? `Доступна новая версия v${info.latest_version}`
+                      : `Установлена актуальная версия v${info.current_version}`,
+                  );
+                } catch (e) {
+                  onError(String(e));
+                } finally {
+                  setCheckingUpd(false);
+                }
+              }}
+            >
+              <RefreshCw size={13} />
+              <span>{checkingUpd ? 'Проверка…' : 'Проверить обновления'}</span>
+            </button>
+            {appUpdate?.has_update && (
+              <button
+                className="btn btn-primary"
+                onClick={() => api.installAppUpdate().catch((e) => onError(String(e)))}
+              >
+                <Download size={13} />
+                <span>Обновить до v{appUpdate.latest_version}</span>
+              </button>
+            )}
+          </div>
         </div>
+        {updMsg && (
+          <div className={`banner ${appUpdate?.has_update ? 'warn' : 'ok'}`}>
+            <span>{updMsg}</span>
+          </div>
+        )}
       </section>
     </div>
   );

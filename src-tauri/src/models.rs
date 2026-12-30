@@ -190,6 +190,8 @@ pub struct AppSettings {
     pub exclusive_mode: bool,
     #[serde(default = "default_true")]
     pub keep_tg_on_exit: bool,
+    #[serde(default = "default_true")]
+    pub intercept_happ_links: bool,
 }
 
 fn default_theme() -> String {
@@ -219,6 +221,7 @@ impl Default for AppSettings {
             smart_coexistence: true,
             exclusive_mode: false,
             keep_tg_on_exit: true,
+            intercept_happ_links: true,
         }
     }
 }
@@ -407,4 +410,22 @@ pub struct TgProxyUpdateInfo {
     pub release_url: String,
     pub download_url: Option<String>,
     pub published_at: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AppUpdateInfo {
+    pub current_version: String,
+    pub latest_version: String,
+    pub has_update: bool,
+    pub release_url: String,
+    pub download_url: Option<String>,
+    pub published_at: Option<String>,
+    pub notes: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BenchmarkStateSnapshot {
+    pub running: bool,
+    pub progress: Option<BenchmarkProgress>,
+    pub items: Vec<StrategyBenchmarkItem>,
 }

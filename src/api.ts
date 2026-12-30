@@ -2,6 +2,8 @@ import { invoke } from '@tauri-apps/api/core';
 import type {
   AppData,
   AppSettings,
+  AppUpdateInfo,
+  BenchmarkStateSnapshot,
   ConnectivityTestResult,
   GeneratedConfigs,
   LogEntry,
@@ -78,6 +80,11 @@ export const api = {
     invoke<string>('update_zapret_from_folder', { folderPath }),
   startZapretBenchmark: () => invoke<void>('start_zapret_benchmark'),
   cancelZapretBenchmark: () => invoke<void>('cancel_zapret_benchmark'),
+  getZapretBenchmarkState: () => invoke<BenchmarkStateSnapshot>('get_zapret_benchmark_state'),
+
+  // Self-update
+  checkAppUpdate: () => invoke<AppUpdateInfo>('check_app_update'),
+  installAppUpdate: () => invoke<void>('install_app_update'),
 
   // Telegram WS Proxy
   getTgConfig: () => invoke<TgProxyConfig>('get_tg_config'),

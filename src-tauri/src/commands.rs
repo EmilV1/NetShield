@@ -1,12 +1,13 @@
 use crate::models::{
-    AppData, AppSettings, BenchmarkProgress, ConnectivityTestResult, LogEntry, RoutingRule,
-    RuntimeStatus, ServerNode, SplitTunnelConfig, StrategyBenchmarkItem, Subscription,
-    TgProxyConfig, TgProxyUpdateInfo, VpnMode, YoutubeWsMode, ZapretGameFilter, ZapretIpsetMode,
-    ZapretUpdateInfo,
+    AppData, AppSettings, AppUpdateInfo, BenchmarkProgress, BenchmarkStateSnapshot,
+    ConnectivityTestResult, LogEntry, RoutingRule, RuntimeStatus, ServerNode, SplitTunnelConfig,
+    StrategyBenchmarkItem, Subscription, TgProxyConfig, TgProxyUpdateInfo, VpnMode, YoutubeWsMode,
+    ZapretGameFilter, ZapretIpsetMode, ZapretUpdateInfo,
 };
 use crate::parser;
 use crate::storage::{self, runtime_dir, tg_resources_dir, vpn_resources_dir, zapret_resources_dir};
 use crate::tgproxy;
+use crate::updater;
 use crate::vpn;
 use crate::zapret;
 use chrono::Local;
@@ -38,6 +39,9 @@ pub struct AppState {
     pub logs: Mutex<VecDeque<LogEntry>>,
     pub benchmark_cancel: Arc<AtomicBool>,
     pub benchmark_running: Arc<AtomicBool>,
+    pub benchmark_skip_restore: Arc<AtomicBool>,
+    pub benchmark_items: Mutex<Vec<StrategyBenchmarkItem>>,
+    pub benchmark_progress: Mutex<Option<BenchmarkProgress>>,
 }
 
 impl AppState {
@@ -75,6 +79,9 @@ impl AppState {
             logs: Mutex::new(VecDeque::with_capacity(500)),
             benchmark_cancel: Arc::new(AtomicBool::new(false)),
             benchmark_running: Arc::new(AtomicBool::new(false)),
+            benchmark_skip_restore: Arc::new(AtomicBool::new(false)),
+            benchmark_items: Mutex::new(Vec::new()),
+            benchmark_progress: Mutex::new(None),
         }
     }
 }
@@ -411,6 +418,18 @@ pub async fn start_zapret_internal(
     state: &Arc<AppState>,
     strategy_override: Option<String>,
 ) -> Result<(), String> {
+    // If auto-benchmark is currently running, cancel it and don't let it restore the old service
+    if state.benchmark_running.load(Ordering::SeqCst) {
+        state.benchmark_skip_restore.store(true, Ordering::SeqCst);
+        state.benchmark_cancel.store(true, Ordering::SeqCst);
+        for _ in 0..30 {
+            if !state.benchmark_running.load(Ordering::SeqCst) {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        }
+    }
+
     let strategy = match strategy_override {
         Some(s) => {
             let mut data = state.data.lock().await;
@@ -993,6 +1012,11 @@ pub async fn save_settings(
     #[cfg(target_os = "windows")]
     apply_autostart(settings.autostart)?;
 
+    #[cfg(target_os = "windows")]
+    if let Err(e) = updater::set_happ_protocol_handler(settings.intercept_happ_links) {
+        push_log(&app, &state, "system", "warn", e).await;
+    }
+
     let exclusive = settings.exclusive_mode;
     let snapshot = {
         let mut data = state.data.lock().await;
@@ -1372,7 +1396,199 @@ pub async fn update_tg_from_github(
     Ok(ver)
 }
 
+// ==================== SELF-UPDATE & DEEP LINKS ====================
+
+#[tauri::command]
+pub async fn check_app_update() -> Result<AppUpdateInfo, String> {
+    updater::check_app_update().await
+}
+
+#[tauri::command]
+pub async fn install_app_update(app: AppHandle, state: State<'_, Arc<AppState>>) -> Result<(), String> {
+    let info = updater::check_app_update().await?;
+    let download_url = info
+        .download_url
+        .ok_or_else(|| "В релизе на GitHub не найден .zip архив".to_string())?;
+    push_log(
+        &app,
+        &state,
+        "system",
+        "info",
+        format!("Загрузка обновления NetShield v{}…", info.latest_version),
+    )
+    .await;
+    updater::download_and_schedule_update(&download_url).await?;
+    // Cleanly stop VPN & reset system proxy before restarting into new binary
+    stop_vpn_internal(&app, &state).await;
+    app.exit(0);
+    Ok(())
+}
+
+pub fn is_supported_deep_link(arg: &str) -> bool {
+    let lower = arg.trim().to_lowercase();
+    lower.starts_with("happ://")
+        || lower.starts_with("v2raytun://")
+        || lower.starts_with("hiddify://")
+        || lower.starts_with("v2box://")
+        || lower.starts_with("vless://")
+        || lower.starts_with("vmess://")
+        || lower.starts_with("trojan://")
+        || lower.starts_with("ss://")
+}
+
+pub async fn handle_deep_link_internal(app: &AppHandle, state: &Arc<AppState>, raw: &str) {
+    let trimmed = raw.trim();
+    if !is_supported_deep_link(trimmed) {
+        return;
+    }
+    let lower = trimmed.to_lowercase();
+
+    let result: Result<(String, AppData), String> = if lower.starts_with("happ://")
+        || lower.starts_with("v2raytun://")
+        || lower.starts_with("hiddify://")
+        || lower.starts_with("v2box://")
+    {
+        let url = parser::normalize_subscription_url(trimmed);
+        let existing_id = {
+            let data = state.data.lock().await;
+            data.subscriptions
+                .iter()
+                .find(|s| parser::normalize_subscription_url(&s.url) == url)
+                .map(|s| s.id.clone())
+        };
+
+        if let Some(id) = existing_id {
+            match parser::fetch_subscription(&url, &id).await {
+                Ok(fetched) => {
+                    let count = fetched.servers.len();
+                    let mut data = state.data.lock().await;
+                    if let Some(sub) = data.subscriptions.iter_mut().find(|s| s.id == id) {
+                        if let Some(title) = fetched.title {
+                            sub.name = title;
+                        }
+                        sub.updated_at = Some(Local::now().format("%d.%m.%Y %H:%M").to_string());
+                        sub.upload = fetched.userinfo.upload;
+                        sub.download = fetched.userinfo.download;
+                        sub.total = fetched.userinfo.total;
+                        sub.expire = fetched.userinfo.expire;
+                    }
+                    let prev_name = data
+                        .selected_server_id
+                        .as_deref()
+                        .and_then(|sel| data.servers.iter().find(|s| s.id == sel))
+                        .map(|s| s.name.clone());
+                    data.servers
+                        .retain(|s| s.subscription_id.as_deref() != Some(id.as_str()));
+                    data.servers.extend(fetched.servers);
+                    if !data
+                        .selected_server_id
+                        .as_deref()
+                        .map(|sel| data.servers.iter().any(|s| s.id == sel))
+                        .unwrap_or(false)
+                    {
+                        data.selected_server_id = prev_name
+                            .and_then(|n| {
+                                data.servers
+                                    .iter()
+                                    .find(|s| s.name == n)
+                                    .map(|s| s.id.clone())
+                            })
+                            .or_else(|| data.servers.first().map(|s| s.id.clone()));
+                    }
+                    match storage::save_app_data(&data) {
+                        Ok(()) => Ok((
+                            format!("Подписка обновлена по ссылке happ:// ({count} серв.)"),
+                            data.clone(),
+                        )),
+                        Err(e) => Err(e),
+                    }
+                }
+                Err(e) => Err(e),
+            }
+        } else {
+            let sub_id = Uuid::new_v4().to_string();
+            match parser::fetch_subscription(&url, &sub_id).await {
+                Ok(fetched) => {
+                    let count = fetched.servers.len();
+                    let sub_name = fetched.title.unwrap_or_else(|| "Подписка".to_string());
+                    let sub = Subscription {
+                        id: sub_id,
+                        name: sub_name.clone(),
+                        url,
+                        updated_at: Some(Local::now().format("%d.%m.%Y %H:%M").to_string()),
+                        upload: fetched.userinfo.upload,
+                        download: fetched.userinfo.download,
+                        total: fetched.userinfo.total,
+                        expire: fetched.userinfo.expire,
+                        auto_update: true,
+                    };
+                    let mut data = state.data.lock().await;
+                    data.subscriptions.push(sub);
+                    let first_id = fetched.servers.first().map(|s| s.id.clone());
+                    data.servers.extend(fetched.servers);
+                    if data.selected_server_id.is_none() {
+                        data.selected_server_id = first_id;
+                    }
+                    match storage::save_app_data(&data) {
+                        Ok(()) => Ok((
+                            format!("Подписка «{sub_name}» добавлена из happ:// ({count} серв.)"),
+                            data.clone(),
+                        )),
+                        Err(e) => Err(e),
+                    }
+                }
+                Err(e) => Err(e),
+            }
+        }
+    } else {
+        let parsed = parser::parse_multiple_uris(trimmed, None);
+        if parsed.is_empty() {
+            Err("Не удалось разобрать ссылку сервера".to_string())
+        } else {
+            let count = parsed.len();
+            let mut data = state.data.lock().await;
+            let first_id = parsed.first().map(|s| s.id.clone());
+            data.servers.extend(parsed);
+            if data.selected_server_id.is_none() {
+                data.selected_server_id = first_id;
+            }
+            match storage::save_app_data(&data) {
+                Ok(()) => Ok((format!("Добавлено серверов: {count}"), data.clone())),
+                Err(e) => Err(e),
+            }
+        }
+    };
+
+    match result {
+        Ok((msg, data)) => {
+            push_log(app, state, "vpn", "info", msg.clone()).await;
+            let _ = app.emit(
+                "deep-link-imported",
+                serde_json::json!({ "ok": true, "message": msg, "data": data }),
+            );
+        }
+        Err(err) => {
+            push_log(app, state, "vpn", "error", format!("Ошибка импорта ссылки: {err}")).await;
+            let _ = app.emit(
+                "deep-link-imported",
+                serde_json::json!({ "ok": false, "message": err }),
+            );
+        }
+    }
+}
+
 // ==================== LOGS ====================
+
+#[tauri::command]
+pub async fn get_zapret_benchmark_state(
+    state: State<'_, Arc<AppState>>,
+) -> Result<BenchmarkStateSnapshot, String> {
+    Ok(BenchmarkStateSnapshot {
+        running: state.benchmark_running.load(Ordering::SeqCst),
+        progress: state.benchmark_progress.lock().await.clone(),
+        items: state.benchmark_items.lock().await.clone(),
+    })
+}
 
 #[tauri::command]
 pub async fn cancel_zapret_benchmark(state: State<'_, Arc<AppState>>) -> Result<(), String> {
@@ -1393,6 +1609,9 @@ pub async fn start_zapret_benchmark(
         return Err("Автоподбор уже выполняется".to_string());
     }
     state.benchmark_cancel.store(false, Ordering::SeqCst);
+    state.benchmark_skip_restore.store(false, Ordering::SeqCst);
+    state.benchmark_items.lock().await.clear();
+    *state.benchmark_progress.lock().await = None;
 
     let st = state.inner().clone();
     tokio::spawn(async move {
@@ -1436,22 +1655,23 @@ pub async fn start_zapret_benchmark(
                 break;
             }
 
-            let _ = app.emit(
-                "zapret-benchmark-progress",
-                &BenchmarkProgress {
-                    current: idx + 1,
-                    total,
-                    current_strategy: strat.clone(),
-                    item: None,
-                    done: false,
-                    cancelled: false,
-                },
-            );
+            let start_prog = BenchmarkProgress {
+                current: idx + 1,
+                total,
+                current_strategy: strat.clone(),
+                item: None,
+                done: false,
+                cancelled: false,
+            };
+            *st.benchmark_progress.lock().await = Some(start_prog.clone());
+            let _ = app.emit("zapret-benchmark-progress", &start_prog);
 
             let mut item_opt = None;
             if let Some((ref bin_path, is_v2)) = winws_info {
                 let bat_path = zapret_dir.join(strat);
-                if let Ok(args) = zapret::parse_bat_to_args_ex(&bat_path, &zapret_dir, &gf, &yt_ws, is_v2) {
+                if let Ok(args) =
+                    zapret::parse_bat_to_args_ex(&bat_path, &zapret_dir, &gf, &yt_ws, is_v2)
+                {
                     let mut cmd = Command::new(bin_path);
                     cmd.args(&args)
                         .current_dir(zapret_dir.join("bin"))
@@ -1515,21 +1735,25 @@ pub async fn start_zapret_benchmark(
                 }
             }
 
-            let _ = app.emit(
-                "zapret-benchmark-progress",
-                &BenchmarkProgress {
-                    current: idx + 1,
-                    total,
-                    current_strategy: strat.clone(),
-                    item: item_opt,
-                    done: false,
-                    cancelled: false,
-                },
-            );
+            if let Some(ref item) = item_opt {
+                st.benchmark_items.lock().await.push(item.clone());
+            }
+
+            let step_prog = BenchmarkProgress {
+                current: idx + 1,
+                total,
+                current_strategy: strat.clone(),
+                item: item_opt,
+                done: false,
+                cancelled: false,
+            };
+            *st.benchmark_progress.lock().await = Some(step_prog.clone());
+            let _ = app.emit("zapret-benchmark-progress", &step_prog);
         }
 
-        // Restore previous service if it was running before benchmark
-        if was_svc_running {
+        // Restore previous service only if the user didn't pick a new strategy explicitly
+        let skip_restore = st.benchmark_skip_restore.load(Ordering::SeqCst);
+        if was_svc_running && !skip_restore {
             if let Some(strat) = prev_bat {
                 let _ = zapret::install_zapret_service(&strat);
                 *st.active_zapret_strategy.lock().await = Some(strat);
@@ -1537,17 +1761,16 @@ pub async fn start_zapret_benchmark(
         }
 
         st.benchmark_running.store(false, Ordering::SeqCst);
-        let _ = app.emit(
-            "zapret-benchmark-progress",
-            &BenchmarkProgress {
-                current: total,
-                total,
-                current_strategy: String::new(),
-                item: None,
-                done: true,
-                cancelled,
-            },
-        );
+        let done_prog = BenchmarkProgress {
+            current: total,
+            total,
+            current_strategy: String::new(),
+            item: None,
+            done: true,
+            cancelled,
+        };
+        *st.benchmark_progress.lock().await = Some(done_prog.clone());
+        let _ = app.emit("zapret-benchmark-progress", &done_prog);
         let _ = app.emit("status-changed", ());
         push_log(
             &app,
@@ -1555,7 +1778,7 @@ pub async fn start_zapret_benchmark(
             "zapret",
             "info",
             if cancelled {
-                "Автоподбор остановлен пользователем".to_string()
+                "Автоподбор остановлен".to_string()
             } else {
                 "Автоподбор батников завершён".to_string()
             },

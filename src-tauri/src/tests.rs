@@ -266,3 +266,14 @@ fn test_tg_link_and_stats_parsing() {
 
     assert!(tg_resources_dir().join("TgWsProxy.exe").exists());
 }
+
+#[test]
+fn test_semver_comparison() {
+    use crate::updater::{is_newer_version, parse_semver};
+    assert_eq!(parse_semver("v1.2.3"), (1, 2, 3));
+    assert_eq!(parse_semver("1.0"), (1, 0, 0));
+    assert!(is_newer_version("1.1.0", "1.0.0"));
+    assert!(is_newer_version("v2.0.0", "1.9.9"));
+    assert!(!is_newer_version("1.0.0", "1.0.0"));
+    assert!(!is_newer_version("1.0.0", "1.1.0"));
+}

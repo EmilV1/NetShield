@@ -270,11 +270,22 @@ export default function OverviewView({
               <select
                 className="select"
                 value={data.selected_server_id || ''}
+                disabled={vpnBusy}
                 onChange={async (e) => {
                   const id = e.target.value;
                   if (!id) return;
-                  const updated = await api.selectServer(id);
-                  onDataChange(updated);
+                  setVpnBusy(true);
+                  onError(null);
+                  try {
+                    const updated = await api.selectServer(id);
+                    onDataChange(updated);
+                    await api.startVpn();
+                    await onStatusRefresh();
+                  } catch (err) {
+                    onError(String(err));
+                  } finally {
+                    setVpnBusy(false);
+                  }
                 }}
               >
                 {data.servers.length === 0 && (

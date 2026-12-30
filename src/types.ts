@@ -73,6 +73,7 @@ export interface AppSettings {
   smart_coexistence: boolean;
   exclusive_mode: boolean;
   keep_tg_on_exit: boolean;
+  intercept_happ_links: boolean;
 }
 
 export interface AppData {
@@ -188,4 +189,20 @@ export interface TgProxyUpdateInfo {
   release_url: string;
   download_url: string | null;
   published_at: string | null;
+}
+
+export interface AppUpdateInfo {
+  current_version: string;
+  latest_version: string;
+  has_update: boolean;
+  release_url: string;
+  download_url: string | null;
+  published_at: string | null;
+  notes: string | null;
+}
+
+export interface BenchmarkStateSnapshot {
+  running: boolean;
+  progress: BenchmarkProgress | null;
+  items: StrategyBenchmarkItem[];
 }

@@ -2,19 +2,28 @@ import { useCallback, useEffect, useState } from 'react';
 import { listen } from '@tauri-apps/api/event';
 import {
   Activity,
+  Download,
   GitBranch,
   Globe,
   Moon,
   Send,
   Settings,
   Shield,
+  Square,
   Sun,
   Terminal,
   Wifi,
   Zap,
 } from 'lucide-react';
 import { api } from './api';
-import type { AppData, LogEntry, RuntimeStatus } from './types';
+import type {
+  AppData,
+  AppUpdateInfo,
+  BenchmarkProgress,
+  LogEntry,
+  RuntimeStatus,
+  StrategyBenchmarkItem,
+} from './types';
 import OverviewView from './views/OverviewView';
 import VpnView from './views/VpnView';
 import RoutingView from './views/RoutingView';
@@ -32,29 +41,25 @@ export default function App() {
   const [strategies, setStrategies] = useState<string[]>([]);
   const [logs, setLogs] = useState<LogEntry[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  // Lifted Zapret auto-benchmark state (persists across tab switches)
+  const [benchRunning, setBenchRunning] = useState(false);
+  const [benchProgress, setBenchProgress] = useState<{
+    current: number;
+    total: number;
+    strategy: string;
+  } | null>(null);
+  const [benchItems, setBenchItems] = useState<StrategyBenchmarkItem[]>([]);
+
+  // App self-update banner state
+  const [appUpdate, setAppUpdate] = useState<AppUpdateInfo | null>(null);
+  const [updatingApp, setUpdatingApp] = useState(false);
 
   const applyVisualPrefs = (theme?: string, uiStyle?: string) => {
     document.documentElement.setAttribute('data-theme', theme || 'dark');
     document.documentElement.setAttribute('data-style', uiStyle || 'obsidian');
   };
-
-  const refreshAll = useCallback(async () => {
-    try {
-      const [appData, rtStatus, strats, initialLogs] = await Promise.all([
-        api.getAppData(),
-        api.getRuntimeStatus(),
-        api.listZapretStrategies(),
-        api.getLogs(),
-      ]);
-      setData(appData);
-      setStatus(rtStatus);
-      setStrategies(strats);
-      setLogs(initialLogs);
-      applyVisualPrefs(appData.settings.theme, appData.settings.ui_style);
-    } catch (e) {
-      setError(String(e));
-    }
-  }, []);
 
   const refreshStatus = useCallback(async () => {
     try {
@@ -62,6 +67,34 @@ export default function App() {
       setStatus(rt);
     } catch {
       // ignore transient errors
+    }
+  }, []);
+
+  const refreshAll = useCallback(async () => {
+    try {
+      const [appData, rtStatus, strats, initialLogs, benchSnap] = await Promise.all([
+        api.getAppData(),
+        api.getRuntimeStatus(),
+        api.listZapretStrategies(),
+        api.getLogs(),
+        api.getZapretBenchmarkState(),
+      ]);
+      setData(appData);
+      setStatus(rtStatus);
+      setStrategies(strats);
+      setLogs(initialLogs);
+      setBenchRunning(benchSnap.running);
+      setBenchItems(benchSnap.items);
+      if (benchSnap.running && benchSnap.progress && !benchSnap.progress.done) {
+        setBenchProgress({
+          current: benchSnap.progress.current,
+          total: benchSnap.progress.total,
+          strategy: benchSnap.progress.current_strategy,
+        });
+      }
+      applyVisualPrefs(appData.settings.theme, appData.settings.ui_style);
+    } catch (e) {
+      setError(String(e));
     }
   }, []);
 
@@ -76,11 +109,65 @@ export default function App() {
     const unlistenStatus = listen('status-changed', () => {
       refreshStatus();
     });
+    const unlistenBench = listen<BenchmarkProgress>('zapret-benchmark-progress', (ev) => {
+      const p = ev.payload;
+      if (p.done) {
+        setBenchRunning(false);
+        setBenchProgress(null);
+        refreshStatus();
+        return;
+      }
+      setBenchRunning(true);
+      setBenchProgress({
+        current: p.current,
+        total: p.total,
+        strategy: p.current_strategy,
+      });
+      if (p.item) {
+        const item = p.item;
+        setBenchItems((prev) => {
+          const next = prev.filter((x) => x.strategy !== item.strategy);
+          next.push(item);
+          return next;
+        });
+      }
+    });
+    const unlistenDeepLink = listen<{ ok: boolean; message: string; data?: AppData }>(
+      'deep-link-imported',
+      (ev) => {
+        const payload = ev.payload;
+        if (payload.ok && payload.data) {
+          setData(payload.data);
+          setNotice(payload.message);
+          setError(null);
+          setTab('vpn');
+        } else {
+          setError(payload.message);
+        }
+      },
+    );
+
+    const updateTimer = window.setTimeout(() => {
+      api
+        .checkAppUpdate()
+        .then((info) => {
+          if (info.has_update) {
+            setAppUpdate(info);
+          }
+        })
+        .catch(() => {
+          // silently ignore offline/rate-limit
+        });
+    }, 2500);
+
     const timer = window.setInterval(refreshStatus, 4000);
     return () => {
+      window.clearTimeout(updateTimer);
       window.clearInterval(timer);
       unlistenLog.then((f) => f());
       unlistenStatus.then((f) => f());
+      unlistenBench.then((f) => f());
+      unlistenDeepLink.then((f) => f());
     };
   }, [refreshAll, refreshStatus]);
 
@@ -91,6 +178,17 @@ export default function App() {
     applyVisualPrefs(nextTheme, data.settings.ui_style);
     const updated = await api.saveSettings(nextSettings);
     setData(updated);
+  };
+
+  const handleInstallAppUpdate = async () => {
+    setUpdatingApp(true);
+    setError(null);
+    try {
+      await api.installAppUpdate();
+    } catch (e) {
+      setError(String(e));
+      setUpdatingApp(false);
+    }
   };
 
   const mainNav: { id: Tab; label: string; icon: typeof Activity; activeDot?: boolean }[] = [
@@ -180,6 +278,25 @@ export default function App() {
         </nav>
 
         <div className="sidebar-footer">
+          {appUpdate?.has_update && (
+            <button
+              className="theme-switch"
+              disabled={updatingApp}
+              style={{
+                borderColor: 'var(--brand-accent)',
+                background: 'var(--brand-accent-soft)',
+                color: 'var(--text)',
+              }}
+              onClick={handleInstallAppUpdate}
+            >
+              <span>
+                {updatingApp
+                  ? 'Обновление…'
+                  : `Обновить v${appUpdate.latest_version}`}
+              </span>
+              <Download size={14} />
+            </button>
+          )}
           <button
             className="theme-switch"
             style={{ color: anyActive ? 'var(--text)' : 'var(--text-muted)' }}
@@ -204,6 +321,15 @@ export default function App() {
       </aside>
 
       <main className="main-area">
+        {notice && (
+          <div className="banner ok">
+            <span>{notice}</span>
+            <span className="spacer" />
+            <button className="btn btn-sm" onClick={() => setNotice(null)}>
+              Закрыть
+            </button>
+          </div>
+        )}
         {error && (
           <div className="banner error">
             <span>{error}</span>
@@ -246,6 +372,14 @@ export default function App() {
                 data={data}
                 status={status}
                 strategies={strategies}
+                benchRunning={benchRunning}
+                benchProgress={benchProgress}
+                benchItems={benchItems}
+                onBenchReset={() => {
+                  setBenchItems([]);
+                  setBenchRunning(true);
+                }}
+                onBenchRunningChange={setBenchRunning}
                 onDataChange={setData}
                 onStatusRefresh={refreshStatus}
                 onError={setError}
@@ -271,6 +405,8 @@ export default function App() {
               <SettingsView
                 data={data}
                 status={status}
+                appUpdate={appUpdate}
+                onAppUpdateChange={setAppUpdate}
                 onDataChange={setData}
                 onError={setError}
               />
@@ -312,12 +448,35 @@ export default function App() {
               : 'Выкл'}
           </span>
         </span>
-        {status && (
-          <span className="status-bar-item mono dim">
-            SOCKS :{status.socks_port} · HTTP :{status.http_port}
+        {benchRunning && benchProgress && (
+          <span className="status-bar-item" style={{ color: 'var(--amber)' }}>
+            <span className="mono">
+              Подбор: {benchProgress.current}/{benchProgress.total}
+            </span>
+            <button
+              className="btn btn-sm"
+              style={{ padding: '1px 6px', fontSize: 10.5 }}
+              onClick={() => api.cancelZapretBenchmark()}
+            >
+              <Square size={9} />
+              <span>Стоп</span>
+            </button>
           </span>
         )}
         <span className="status-spacer" />
+        {appUpdate?.has_update && (
+          <button
+            className="btn btn-sm btn-primary"
+            style={{ padding: '2px 8px', fontSize: 11 }}
+            disabled={updatingApp}
+            onClick={handleInstallAppUpdate}
+          >
+            <Download size={11} />
+            <span>
+              {updatingApp ? 'Обновление…' : `Доступно v${appUpdate.latest_version}`}
+            </span>
+          </button>
+        )}
         <span className="status-bar-item">
           <span className={`status-dot ${status?.is_admin ? 'on' : 'warn'}`} />
           <span>{status?.is_admin ? 'Администратор' : 'Без прав админа'}</span>

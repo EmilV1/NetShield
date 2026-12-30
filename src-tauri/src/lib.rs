@@ -5,6 +5,7 @@ pub mod storage;
 #[cfg(test)]
 mod tests;
 pub mod tgproxy;
+pub mod updater;
 pub mod vpn;
 pub mod zapret;
 
@@ -21,9 +22,43 @@ pub fn run() {
     let state = Arc::new(AppState::new());
 
     tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+            if let Some(win) = app.get_webview_window("main") {
+                let _ = win.show();
+                let _ = win.unminimize();
+                let _ = win.set_focus();
+            }
+            if let Some(link) = args.into_iter().skip(1).find(|a| commands::is_supported_deep_link(a)) {
+                let st = app.state::<Arc<AppState>>().inner().clone();
+                let app_handle = app.clone();
+                tauri::async_runtime::spawn(async move {
+                    commands::handle_deep_link_internal(&app_handle, &st, &link).await;
+                });
+            }
+        }))
         .plugin(tauri_plugin_dialog::init())
         .manage(state.clone())
         .setup(move |app| {
+            // Register/refresh happ:// protocol handler if enabled
+            let intercept_happ = tauri::async_runtime::block_on(async {
+                state.data.lock().await.settings.intercept_happ_links
+            });
+            if intercept_happ {
+                let _ = updater::set_happ_protocol_handler(true);
+            }
+
+            // Handle cold-start deep-link argument (e.g. opened from browser via happ://)
+            if let Some(link) = std::env::args()
+                .skip(1)
+                .find(|a| commands::is_supported_deep_link(a))
+            {
+                let st = state.clone();
+                let app_handle = app.handle().clone();
+                tauri::async_runtime::spawn(async move {
+                    tokio::time::sleep(std::time::Duration::from_millis(1200)).await;
+                    commands::handle_deep_link_internal(&app_handle, &st, &link).await;
+                });
+            }
             let open_item = MenuItem::with_id(app, "open", "Открыть NetShield", true, None::<&str>)?;
             let sep1 = PredefinedMenuItem::separator(app)?;
             let toggle_vpn = MenuItem::with_id(app, "toggle_vpn", "Переключить VPN", true, None::<&str>)?;
@@ -199,6 +234,9 @@ pub fn run() {
             commands::update_zapret_from_folder,
             commands::start_zapret_benchmark,
             commands::cancel_zapret_benchmark,
+            commands::get_zapret_benchmark_state,
+            commands::check_app_update,
+            commands::install_app_update,
             commands::get_tg_config,
             commands::save_tg_config,
             commands::generate_tg_secret,

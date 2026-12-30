@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useState } from 'react';
-import { listen } from '@tauri-apps/api/event';
 import {
   Check,
   Download,
@@ -17,7 +16,6 @@ import { open } from '@tauri-apps/plugin-dialog';
 import { api } from '../api';
 import type {
   AppData,
-  BenchmarkProgress,
   ConnectivityTestResult,
   GameFilterMode,
   RuntimeStatus,
@@ -32,6 +30,11 @@ interface Props {
   data: AppData;
   status: RuntimeStatus;
   strategies: string[];
+  benchRunning: boolean;
+  benchProgress: { current: number; total: number; strategy: string } | null;
+  benchItems: StrategyBenchmarkItem[];
+  onBenchReset: () => void;
+  onBenchRunningChange: (v: boolean) => void;
   onDataChange: (d: AppData) => void;
   onStatusRefresh: () => Promise<void>;
   onError: (msg: string | null) => void;
@@ -72,6 +75,11 @@ export default function ZapretView({
   data,
   status,
   strategies,
+  benchRunning,
+  benchProgress,
+  benchItems,
+  onBenchReset,
+  onBenchRunningChange,
   onDataChange,
   onStatusRefresh,
   onError,
@@ -90,15 +98,6 @@ export default function ZapretView({
   const [updateInfo, setUpdateInfo] = useState<ZapretUpdateInfo | null>(null);
   const [updateMsg, setUpdateMsg] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
-
-  // Built-in auto-benchmark state
-  const [benchRunning, setBenchRunning] = useState(false);
-  const [benchProgress, setBenchProgress] = useState<{
-    current: number;
-    total: number;
-    strategy: string;
-  } | null>(null);
-  const [benchItems, setBenchItems] = useState<StrategyBenchmarkItem[]>([]);
 
   useEffect(() => {
     Promise.all([
@@ -120,34 +119,6 @@ export default function ZapretView({
       .then(setListContent)
       .catch((e) => onError(String(e)));
   }, [activeList, onError]);
-
-  useEffect(() => {
-    const unlisten = listen<BenchmarkProgress>('zapret-benchmark-progress', (ev) => {
-      const p = ev.payload;
-      if (p.done) {
-        setBenchRunning(false);
-        setBenchProgress(null);
-        onStatusRefresh();
-        return;
-      }
-      setBenchProgress({
-        current: p.current,
-        total: p.total,
-        strategy: p.current_strategy,
-      });
-      if (p.item) {
-        const item = p.item;
-        setBenchItems((prev) => {
-          const next = prev.filter((x) => x.strategy !== item.strategy);
-          next.push(item);
-          return next;
-        });
-      }
-    });
-    return () => {
-      unlisten.then((f) => f());
-    };
-  }, [onStatusRefresh]);
 
   const sortedBench = useMemo(() => {
     return [...benchItems].sort((a, b) => {
@@ -233,14 +204,13 @@ export default function ZapretView({
   };
 
   const handleStartBenchmark = async () => {
-    setBenchItems([]);
-    setBenchRunning(true);
+    onBenchReset();
     setTestResults(null);
     onError(null);
     try {
       await api.startZapretBenchmark();
     } catch (e) {
-      setBenchRunning(false);
+      onBenchRunningChange(false);
       onError(String(e));
     }
   };
@@ -562,7 +532,7 @@ export default function ZapretView({
                     <td style={{ textAlign: 'right' }}>
                       <button
                         className={`btn btn-sm ${isBest ? 'btn-primary' : ''}`}
-                        disabled={benchRunning || busy === 'apply-' + item.strategy}
+                        disabled={busy === 'apply-' + item.strategy}
                         onClick={() => handleApplyStrategy(item.strategy)}
                       >
                         {isCurrent && status.zapret_running && <Check size={12} />}
