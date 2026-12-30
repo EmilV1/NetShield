@@ -312,3 +312,86 @@ fn test_build_apply_update_script() {
     assert!(script.contains("for ($try = 1; $try -le 25; $try++)"));
     assert!(script.contains(r"C:\Temp\User''s Dir\new\NetShield.exe"));
 }
+
+#[test]
+fn test_build_xray_ping_config_validates() {
+    use crate::parser::parse_xray_json_subscription;
+    use crate::vpn::build_xray_ping_config;
+
+    let vpn_dir = vpn_resources_dir();
+    let temp_dir = std::env::temp_dir().join("netshield_test_ping");
+    fs::create_dir_all(&temp_dir).unwrap();
+
+    // 1. VLESS node
+    let uri = "vless://11111111-2222-3333-4444-555555555555@1.2.3.4:443?encryption=none&security=reality&sni=www.google.com&fp=chrome&pbk=k8nQ8y8k2n4zG8Q8y8k2n4zG8Q8y8k2n4zG8Q8y8k2k&sid=01020304&flow=xtls-rprx-vision&type=tcp#PingTest";
+    let vless_node = parse_share_uri(uri, None).unwrap();
+    let vless_cfg = build_xray_ping_config(&vless_node, 18991);
+    let vless_path = temp_dir.join("ping_vless.json");
+    fs::write(&vless_path, serde_json::to_string_pretty(&vless_cfg).unwrap()).unwrap();
+    let out1 = Command::new(vpn_dir.join("xray.exe"))
+        .args(["run", "-test", "-c", &vless_path.to_string_lossy()])
+        .env("XRAY_LOCATION_ASSET", &vpn_dir)
+        .output()
+        .expect("failed to execute xray.exe");
+    assert!(
+        out1.status.success(),
+        "vless ping config invalid:\nstdout: {}\nstderr: {}",
+        String::from_utf8_lossy(&out1.stdout),
+        String::from_utf8_lossy(&out1.stderr)
+    );
+
+    // 2. XrayJson node
+    let raw = serde_json::json!([
+        {
+            "remarks": "JSON Ping",
+            "meta": { "serverDescription": "test" },
+            "log": { "loglevel": "warning" },
+            "inbounds": [{ "port": 10808, "protocol": "socks", "tag": "socks" }],
+            "outbounds": [
+                {
+                    "tag": "proxy",
+                    "protocol": "vless",
+                    "settings": {
+                        "vnext": [{
+                            "address": "1.2.3.4",
+                            "port": 443,
+                            "users": [{ "id": "11111111-2222-3333-4444-555555555555", "encryption": "none" }]
+                        }]
+                    },
+                    "streamSettings": {
+                        "network": "tcp",
+                        "security": "reality",
+                        "realitySettings": {
+                            "serverName": "www.google.com",
+                            "fingerprint": "chrome",
+                            "publicKey": "k8nQ8y8k2n4zG8Q8y8k2n4zG8Q8y8k2n4zG8Q8y8k2k",
+                            "shortId": "01020304"
+                        }
+                    }
+                },
+                { "tag": "direct", "protocol": "freedom" },
+                { "tag": "block", "protocol": "blackhole" }
+            ],
+            "routing": { "domainStrategy": "IPIfNonMatch", "rules": [] }
+        }
+    ]);
+    let json_node = parse_xray_json_subscription(&raw, None).into_iter().next().unwrap();
+    let json_cfg = build_xray_ping_config(&json_node, 18992);
+    assert!(json_cfg.get("remarks").is_none());
+    assert!(json_cfg.get("meta").is_none());
+    let json_path = temp_dir.join("ping_json.json");
+    fs::write(&json_path, serde_json::to_string_pretty(&json_cfg).unwrap()).unwrap();
+    let out2 = Command::new(vpn_dir.join("xray.exe"))
+        .args(["run", "-test", "-c", &json_path.to_string_lossy()])
+        .env("XRAY_LOCATION_ASSET", &vpn_dir)
+        .output()
+        .expect("failed to execute xray.exe");
+    assert!(
+        out2.status.success(),
+        "xray_json ping config invalid:\nstdout: {}\nstderr: {}",
+        String::from_utf8_lossy(&out2.stdout),
+        String::from_utf8_lossy(&out2.stderr)
+    );
+
+    let _ = fs::remove_dir_all(&temp_dir);
+}

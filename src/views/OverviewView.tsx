@@ -300,7 +300,7 @@ export default function OverviewView({
               </select>
               <button
                 className="btn"
-                title="Пинг сервера"
+                title="Проверить реальную задержку через VPN"
                 disabled={!selectedServer || pingBusy}
                 onClick={handleQuickPing}
               >
@@ -337,6 +337,22 @@ export default function OverviewView({
             <span>IP сервера</span>
             <span className="mono">
               {status.active_server_ip || selectedServer?.address || '—'}
+            </span>
+            <span>Реальная задержка</span>
+            <span
+              className="mono"
+              style={{
+                color:
+                  selectedServer?.ping_ms == null
+                    ? 'var(--text-muted)'
+                    : selectedServer.ping_ms < 200
+                    ? 'var(--green)'
+                    : selectedServer.ping_ms < 500
+                    ? 'var(--amber)'
+                    : 'var(--red)',
+              }}
+            >
+              {selectedServer?.ping_ms != null ? `${selectedServer.ping_ms} мс` : '—'}
             </span>
           </div>
         </section>

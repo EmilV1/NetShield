@@ -386,6 +386,36 @@ pub async fn start_vpn_internal(app: &AppHandle, state: &Arc<AppState>) -> Resul
 
     *state.warnings.lock().await = new_warnings;
     let _ = app.emit("status-changed", ());
+
+    // Measure true end-to-end delay through the newly connected VPN
+    let app_ping = app.clone();
+    let state_ping = state.clone();
+    let active_id = server_id.clone();
+    let http_port = data.settings.http_port;
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_millis(450)).await;
+        let still_active = state_ping.active_server_id.lock().await.as_deref() == Some(&active_id);
+        if !still_active {
+            return;
+        }
+        let ping = vpn::http_proxy_ping(http_port, 4500).await;
+        let still_active = state_ping.active_server_id.lock().await.as_deref() == Some(&active_id);
+        if !still_active {
+            return;
+        }
+        {
+            let mut d = state_ping.data.lock().await;
+            if let Some(n) = d.servers.iter_mut().find(|s| s.id == active_id) {
+                n.ping_ms = ping;
+            }
+            let _ = storage::save_app_data(&d);
+        }
+        let _ = app_ping.emit(
+            "server-ping-update",
+            serde_json::json!({ "id": active_id, "ping_ms": ping }),
+        );
+    });
+
     Ok(())
 }
 
@@ -876,41 +906,72 @@ pub async fn select_server(
 
 #[tauri::command]
 pub async fn ping_server(
+    app: AppHandle,
     state: State<'_, Arc<AppState>>,
     id: String,
 ) -> Result<Option<u32>, String> {
-    let (addr, port) = {
+    let (node, http_port, is_active) = {
         let data = state.data.lock().await;
         let node = data
             .servers
             .iter()
             .find(|s| s.id == id)
+            .cloned()
             .ok_or_else(|| "Сервер не найден".to_string())?;
-        (node.address.clone(), node.port)
+        let vpn_running = check_child_running(&mut *state.xray_child.lock().await);
+        let active_id = state.active_server_id.lock().await.clone();
+        let is_active = vpn_running && active_id.as_deref() == Some(id.as_str());
+        (node, data.settings.http_port, is_active)
     };
-    let ping = vpn::tcp_ping(&addr, port, 2500).await;
-    let mut data = state.data.lock().await;
-    if let Some(node) = data.servers.iter_mut().find(|s| s.id == id) {
-        node.ping_ms = ping;
+    let ping = if is_active {
+        vpn::http_proxy_ping(http_port, 4500).await
+    } else {
+        vpn::real_server_ping(&node, 4500).await
+    };
+    {
+        let mut data = state.data.lock().await;
+        if let Some(n) = data.servers.iter_mut().find(|s| s.id == id) {
+            n.ping_ms = ping;
+        }
+        let _ = storage::save_app_data(&data);
     }
-    let _ = storage::save_app_data(&data);
+    let _ = app.emit(
+        "server-ping-update",
+        serde_json::json!({ "id": id, "ping_ms": ping }),
+    );
     Ok(ping)
 }
 
 #[tauri::command]
-pub async fn ping_all_servers(state: State<'_, Arc<AppState>>) -> Result<Vec<ServerNode>, String> {
-    let targets: Vec<(String, String, u16)> = {
+pub async fn ping_all_servers(
+    app: AppHandle,
+    state: State<'_, Arc<AppState>>,
+) -> Result<Vec<ServerNode>, String> {
+    let (servers, http_port, vpn_running, active_id) = {
         let data = state.data.lock().await;
-        data.servers
-            .iter()
-            .map(|s| (s.id.clone(), s.address.clone(), s.port))
-            .collect()
+        let running = check_child_running(&mut *state.xray_child.lock().await);
+        let active = state.active_server_id.lock().await.clone();
+        (data.servers.clone(), data.settings.http_port, running, active)
     };
 
+    let sem = Arc::new(tokio::sync::Semaphore::new(6));
     let mut handles = Vec::new();
-    for (id, addr, port) in targets {
+    for node in servers {
+        let sem = sem.clone();
+        let app = app.clone();
+        let is_active = vpn_running && active_id.as_deref() == Some(node.id.as_str());
         handles.push(tokio::spawn(async move {
-            let ms = vpn::tcp_ping(&addr, port, 2500).await;
+            let _permit = sem.acquire_owned().await.ok();
+            let id = node.id.clone();
+            let ms = if is_active {
+                vpn::http_proxy_ping(http_port, 4500).await
+            } else {
+                vpn::real_server_ping(&node, 4500).await
+            };
+            let _ = app.emit(
+                "server-ping-update",
+                serde_json::json!({ "id": id, "ping_ms": ms }),
+            );
             (id, ms)
         }));
     }

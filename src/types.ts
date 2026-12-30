@@ -83,6 +83,7 @@ export interface AppSettings {
   exclusive_mode: boolean;
   keep_tg_on_exit: boolean;
   intercept_happ_links: boolean;
+  animations_enabled: boolean;
   hotkeys: HotkeyConfig;
 }
 

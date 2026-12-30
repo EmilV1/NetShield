@@ -615,6 +615,150 @@ pub async fn resolve_host_ips(host: &str) -> Vec<String> {
     result
 }
 
+pub fn build_xray_ping_config(node: &ServerNode, http_port: u16) -> Value {
+    let http_inbound = json!({
+        "tag": "http-ping",
+        "port": http_port,
+        "listen": "127.0.0.1",
+        "protocol": "http",
+        "settings": {
+            "allowTransparent": false
+        }
+    });
+
+    if node.protocol == VpnProtocol::XrayJson {
+        if let Some(raw_cfg) = node.params.get("xray_config").and_then(|v| v.as_object()) {
+            let mut cfg = raw_cfg.clone();
+            cfg.remove("remarks");
+            cfg.remove("meta");
+            cfg.insert("log".to_string(), json!({ "loglevel": "none" }));
+            cfg.insert("inbounds".to_string(), json!([http_inbound]));
+            return Value::Object(cfg);
+        }
+    }
+
+    json!({
+        "log": {
+            "loglevel": "none"
+        },
+        "inbounds": [http_inbound],
+        "outbounds": [build_xray_outbound(node)],
+        "routing": {
+            "domainStrategy": "AsIs",
+            "rules": [
+                {
+                    "type": "field",
+                    "network": "tcp,udp",
+                    "outboundTag": "proxy"
+                }
+            ]
+        }
+    })
+}
+
+pub async fn http_proxy_ping(http_port: u16, timeout_ms: u64) -> Option<u32> {
+    let proxy = reqwest::Proxy::all(format!("http://127.0.0.1:{http_port}")).ok()?;
+    let client = reqwest::Client::builder()
+        .proxy(proxy)
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(Duration::from_millis(timeout_ms))
+        .build()
+        .ok()?;
+
+    let urls = [
+        "http://www.gstatic.com/generate_204",
+        "http://cp.cloudflare.com/generate_204",
+    ];
+    for url in urls {
+        let start = Instant::now();
+        if let Ok(resp) = client.get(url).send().await {
+            let code = resp.status().as_u16();
+            if (200..400).contains(&code) {
+                return Some(start.elapsed().as_millis().max(1) as u32);
+            }
+        }
+    }
+    None
+}
+
+struct PingChildCleanup {
+    child: std::process::Child,
+    cfg_path: std::path::PathBuf,
+}
+
+impl Drop for PingChildCleanup {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+        let _ = std::fs::remove_file(&self.cfg_path);
+    }
+}
+
+pub async fn real_server_ping(node: &ServerNode, timeout_ms: u64) -> Option<u32> {
+    use std::process::{Command, Stdio};
+
+    let vpn_dir = crate::storage::vpn_resources_dir();
+    let xray_exe = vpn_dir.join("xray.exe");
+    if !xray_exe.exists() {
+        return None;
+    }
+
+    let port = {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").ok()?;
+        listener.local_addr().ok()?.port()
+    };
+
+    let temp_dir = std::env::temp_dir().join("netshield_ping");
+    std::fs::create_dir_all(&temp_dir).ok()?;
+    let cfg_path = temp_dir.join(format!("ping_{}.json", uuid::Uuid::new_v4()));
+    let cfg = build_xray_ping_config(node, port);
+    std::fs::write(&cfg_path, serde_json::to_string(&cfg).ok()?).ok()?;
+
+    let mut cmd = Command::new(&xray_exe);
+    cmd.args(["run", "-c", &cfg_path.to_string_lossy()])
+        .env("XRAY_LOCATION_ASSET", &vpn_dir)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x08000000); // CREATE_NO_WINDOW
+    }
+
+    let child = match cmd.spawn() {
+        Ok(c) => c,
+        Err(_) => {
+            let _ = std::fs::remove_file(&cfg_path);
+            return None;
+        }
+    };
+    let mut guard = PingChildCleanup { child, cfg_path };
+
+    // Wait until local HTTP proxy port starts listening (up to 1500ms)
+    let addr = format!("127.0.0.1:{port}");
+    let mut ready = false;
+    for _ in 0..60 {
+        if let Ok(Some(_)) = guard.child.try_wait() {
+            return None;
+        }
+        if tokio::time::timeout(Duration::from_millis(50), TcpStream::connect(&addr))
+            .await
+            .map(|r| r.is_ok())
+            .unwrap_or(false)
+        {
+            ready = true;
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+
+    if !ready {
+        return None;
+    }
+
+    http_proxy_ping(port, timeout_ms).await
+}
+
 pub async fn tcp_ping(address: &str, port: u16, timeout_ms: u64) -> Option<u32> {
     let target = format!("{address}:{port}");
     let start = Instant::now();

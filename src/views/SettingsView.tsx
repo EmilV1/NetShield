@@ -140,6 +140,12 @@ export default function SettingsView({
     if (patch.ui_style) {
       document.documentElement.setAttribute('data-style', patch.ui_style);
     }
+    if (patch.animations_enabled !== undefined) {
+      document.documentElement.setAttribute(
+        'data-animations',
+        patch.animations_enabled ? 'on' : 'off',
+      );
+    }
     try {
       const updated = await api.saveSettings(next);
       onDataChange(updated);
@@ -253,6 +259,26 @@ export default function SettingsView({
               </button>
             );
           })}
+        </div>
+
+        <div
+          className="switch-row"
+          style={{ borderTop: '1px solid var(--border)', paddingTop: 12, paddingBottom: 0 }}
+        >
+          <div>
+            <div style={{ fontWeight: 500 }}>Анимации и подсветка курсора</div>
+            <div className="dim" style={{ fontSize: 12 }}>
+              Плавные переходы вкладок, отклик кнопок и мягкая подсветка границ при приближении мышки
+            </div>
+          </div>
+          <button
+            className={`toggle ${data.settings.animations_enabled !== false ? 'on' : ''}`}
+            onClick={() =>
+              updateSettings({
+                animations_enabled: data.settings.animations_enabled === false,
+              })
+            }
+          />
         </div>
       </section>
 
@@ -457,7 +483,7 @@ export default function SettingsView({
         <div className="row" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
           <div className="kv-grid" style={{ flex: 1 }}>
             <span className="dim">Версия</span>
-            <span className="mono">NetShield 1.3.0</span>
+            <span className="mono">NetShield 1.4.0</span>
             <span className="dim">Права процесса</span>
             <span>
               {status.is_admin ? 'Администратор (WinDivert/TUN доступны)' : 'Обычный пользователь'}

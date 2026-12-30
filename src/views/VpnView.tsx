@@ -51,6 +51,7 @@ export default function VpnView({
   const [rawInput, setRawInput] = useState('');
   const [search, setSearch] = useState('');
   const [busy, setBusy] = useState<string | null>(null);
+  const [pingingId, setPingingId] = useState<string | null>(null);
   const [configModal, setConfigModal] = useState<GeneratedConfigs | null>(null);
   const [configTab, setConfigTab] = useState<'xray' | 'singbox'>('xray');
   const [copied, setCopied] = useState(false);
@@ -391,7 +392,7 @@ export default function VpnView({
           onClick={handlePingAll}
         >
           <Gauge size={13} />
-          <span>{busy === 'ping-all' ? 'Пингуем…' : 'Пинг всех'}</span>
+          <span>{busy === 'ping-all' ? 'Замер задержки…' : 'Пинг всех'}</span>
         </button>
         <button
           className="btn"
@@ -415,9 +416,9 @@ export default function VpnView({
             const pingColor =
               node.ping_ms == null
                 ? ''
-                : node.ping_ms < 120
+                : node.ping_ms < 200
                 ? 'green'
-                : node.ping_ms < 300
+                : node.ping_ms < 500
                 ? 'amber'
                 : 'red';
             return (
@@ -456,20 +457,33 @@ export default function VpnView({
                     ? String(node.params?.display_protocol || 'xray')
                     : node.protocol}
                 </span>
-                <span className={`badge mono ${pingColor}`} style={{ minWidth: 64, justifyContent: 'center' }}>
+                <span
+                  className={`badge mono ${pingColor}`}
+                  style={{ minWidth: 64, justifyContent: 'center' }}
+                  title="Реальная задержка через VPN-туннель"
+                >
                   {node.ping_ms != null ? `${node.ping_ms} мс` : '—'}
                 </span>
                 <button
                   className="btn btn-sm"
+                  title="Проверить реальную задержку через VPN"
+                  disabled={pingingId === node.id || busy === 'ping-all'}
                   onClick={async (e) => {
                     e.stopPropagation();
-                    const ms = await api.pingServer(node.id);
-                    onDataChange({
-                      ...data,
-                      servers: data.servers.map((s) =>
-                        s.id === node.id ? { ...s, ping_ms: ms } : s,
-                      ),
-                    });
+                    setPingingId(node.id);
+                    try {
+                      const ms = await api.pingServer(node.id);
+                      onDataChange({
+                        ...data,
+                        servers: data.servers.map((s) =>
+                          s.id === node.id ? { ...s, ping_ms: ms } : s,
+                        ),
+                      });
+                    } catch (err) {
+                      onError(String(err));
+                    } finally {
+                      setPingingId(null);
+                    }
                   }}
                 >
                   <RefreshCw size={11} />

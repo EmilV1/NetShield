@@ -234,6 +234,8 @@ pub struct AppSettings {
     pub keep_tg_on_exit: bool,
     #[serde(default = "default_true")]
     pub intercept_happ_links: bool,
+    #[serde(default = "default_true")]
+    pub animations_enabled: bool,
     #[serde(default)]
     pub hotkeys: HotkeyConfig,
 }
@@ -266,6 +268,7 @@ impl Default for AppSettings {
             exclusive_mode: false,
             keep_tg_on_exit: true,
             intercept_happ_links: true,
+            animations_enabled: true,
             hotkeys: HotkeyConfig::default(),
         }
     }

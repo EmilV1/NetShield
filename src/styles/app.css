@@ -271,6 +271,7 @@ textarea {
 }
 
 .theme-switch {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -368,6 +369,7 @@ textarea {
 
 /* Hero Summary Strip */
 .hero-strip {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -380,6 +382,7 @@ textarea {
 }
 
 .stat-chip {
+  position: relative;
   display: inline-flex;
   align-items: center;
   gap: 8px;
@@ -400,6 +403,7 @@ textarea {
 
 /* Cards & Grids */
 .card {
+  position: relative;
   background: var(--bg-card);
   border: 1px solid var(--border);
   border-radius: var(--radius-card);
@@ -476,6 +480,7 @@ textarea {
 }
 
 .style-card {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -538,6 +543,7 @@ textarea {
 
 /* Controls */
 .btn {
+  position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -596,6 +602,7 @@ textarea {
 }
 
 .btn-power {
+  position: relative;
   width: 100%;
   padding: 11px 16px;
   font-size: 13.5px;
@@ -841,6 +848,7 @@ textarea {
 }
 
 .list-row.selectable {
+  position: relative;
   cursor: pointer;
 }
 
@@ -1039,4 +1047,229 @@ textarea {
 ::-webkit-scrollbar-thumb {
   background: var(--border-strong);
   border-radius: 999px;
+}
+
+/* ==================== ANIMATIONS & MOUSE PROXIMITY ==================== */
+@keyframes view-enter {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes nav-bar-in {
+  from {
+    transform: scaleY(0.2);
+    opacity: 0;
+  }
+  to {
+    transform: scaleY(1);
+    opacity: 1;
+  }
+}
+
+@keyframes banner-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes modal-in {
+  from {
+    opacity: 0;
+    transform: scale(0.96) translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+.view-stage {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+[data-animations='on'] .view-stage {
+  animation: view-enter 0.24s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+[data-animations='on'] .banner {
+  animation: banner-in 0.2s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+[data-animations='on'] .modal-backdrop {
+  animation: fade-in 0.16s ease;
+}
+
+[data-animations='on'] .modal {
+  animation: modal-in 0.22s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+[data-animations='on'] .nav-item.active::before {
+  animation: nav-bar-in 0.2s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+/* 1px Fluent-style proximity border glow (masked ring) */
+[data-animations='on'] .card::before,
+[data-animations='on'] .hero-strip::before,
+[data-animations='on'] .style-card::before,
+[data-animations='on'] .theme-switch::before,
+[data-animations='on'] .stat-chip::before,
+[data-animations='on'] .btn::before,
+[data-animations='on'] .btn-power::before {
+  content: '';
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  padding: 1px;
+  background: radial-gradient(
+    220px circle at var(--mx, -999px) var(--my, -999px),
+    var(--reveal-border),
+    transparent 65%
+  );
+  -webkit-mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
+  mask-composite: exclude;
+  pointer-events: none;
+  opacity: var(--prox, 0);
+  transition: opacity 0.14s ease;
+  z-index: 2;
+}
+
+/* Sidebar nav item proximity border highlight (keeps ::before for active accent bar) */
+[data-animations='on'] .nav-item::after {
+  content: '';
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  padding: 1px;
+  background: radial-gradient(
+    180px circle at var(--mx, -999px) var(--my, -999px),
+    var(--reveal-border),
+    transparent 65%
+  );
+  -webkit-mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
+  mask-composite: exclude;
+  pointer-events: none;
+  opacity: var(--prox, 0);
+  transition: opacity 0.14s ease;
+  z-index: 2;
+}
+
+[data-animations='on'] .nav-item {
+  transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease, transform 0.16s ease;
+}
+
+[data-animations='on'] .nav-item:hover {
+  transform: translateX(2px);
+}
+
+/* Selectable list rows (VPN servers, etc.) */
+[data-animations='on'] .list-row.selectable::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 6px;
+  bottom: 6px;
+  width: 2.5px;
+  border-radius: 0 3px 3px 0;
+  background: var(--brand-accent);
+  opacity: 0;
+  transform: scaleY(0.3);
+  transition: opacity 0.16s ease, transform 0.16s ease;
+}
+
+[data-animations='on'] .list-row.selectable:hover::before,
+[data-animations='on'] .list-row.selectable.selected::before {
+  opacity: 1;
+  transform: scaleY(1);
+}
+
+/* Tactile hover micro-interactions */
+[data-animations='on'] .card-interactive {
+  transition: border-color 0.16s ease, transform 0.18s cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 0.18s ease;
+}
+
+[data-animations='on'] .card-interactive:hover {
+  transform: translateY(-2px);
+}
+
+[data-animations='on'] .card-interactive:hover .icon-box {
+  transform: scale(1.06);
+}
+
+[data-animations='on'] .icon-box {
+  transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease, transform 0.18s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+[data-animations='on'] .btn,
+[data-animations='on'] .btn-power,
+[data-animations='on'] .theme-switch,
+[data-animations='on'] .stat-chip {
+  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease, transform 0.12s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+[data-animations='on'] .btn:hover:not(:disabled),
+[data-animations='on'] .btn-power:hover:not(:disabled),
+[data-animations='on'] .theme-switch:hover,
+[data-animations='on'] .stat-chip:hover {
+  transform: translateY(-1px);
+}
+
+[data-animations='on'] .btn:active:not(:disabled),
+[data-animations='on'] .btn-power:active:not(:disabled),
+[data-animations='on'] .theme-switch:active {
+  transform: translateY(0) scale(0.985);
+}
+
+[data-animations='on'] .toggle:hover {
+  box-shadow: 0 0 0 3px var(--brand-accent-soft);
+}
+
+[data-animations='on'] .toggle::after {
+  transition: transform 0.22s cubic-bezier(0.34, 1.4, 0.5, 1), background 0.14s ease;
+}
+
+/* Full disable mode when toggled off in Settings */
+[data-animations='off'] .nav-dot,
+[data-animations='off'] .status-dot.on {
+  animation: none !important;
+}
+
+[data-animations='off'] *,
+[data-animations='off'] *::before,
+[data-animations='off'] *::after {
+  transition-duration: 0.01ms !important;
+  animation-duration: 0.01ms !important;
 }

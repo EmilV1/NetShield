@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { api } from './api';
 import TitleBar from './components/TitleBar';
+import { attachProximityEffect } from './utils/proximity';
 import type {
   AppData,
   AppUpdateInfo,
@@ -71,9 +72,13 @@ export default function App() {
     };
   }, []);
 
-  const applyVisualPrefs = (theme?: string, uiStyle?: string) => {
+  const applyVisualPrefs = (theme?: string, uiStyle?: string, animationsEnabled?: boolean) => {
     document.documentElement.setAttribute('data-theme', theme || 'dark');
     document.documentElement.setAttribute('data-style', uiStyle || 'obsidian');
+    document.documentElement.setAttribute(
+      'data-animations',
+      animationsEnabled === false ? 'off' : 'on',
+    );
   };
 
   const refreshStatus = useCallback(async () => {
@@ -107,7 +112,11 @@ export default function App() {
           strategy: benchSnap.progress.current_strategy,
         });
       }
-      applyVisualPrefs(appData.settings.theme, appData.settings.ui_style);
+      applyVisualPrefs(
+        appData.settings.theme,
+        appData.settings.ui_style,
+        appData.settings.animations_enabled,
+      );
     } catch (e) {
       setError(String(e));
     }
@@ -162,6 +171,21 @@ export default function App() {
       },
     );
 
+    const unlistenPing = listen<{ id: string; ping_ms: number | null }>(
+      'server-ping-update',
+      (ev) => {
+        const { id, ping_ms } = ev.payload;
+        setData((prev) =>
+          prev
+            ? {
+                ...prev,
+                servers: prev.servers.map((s) => (s.id === id ? { ...s, ping_ms } : s)),
+              }
+            : prev,
+        );
+      },
+    );
+
     const updateTimer = window.setTimeout(() => {
       api
         .checkAppUpdate()
@@ -183,14 +207,23 @@ export default function App() {
       unlistenStatus.then((f) => f());
       unlistenBench.then((f) => f());
       unlistenDeepLink.then((f) => f());
+      unlistenPing.then((f) => f());
     };
   }, [refreshAll, refreshStatus]);
+
+  useEffect(() => {
+    const enabled = data?.settings.animations_enabled !== false;
+    document.documentElement.setAttribute('data-animations', enabled ? 'on' : 'off');
+    if (enabled) {
+      return attachProximityEffect();
+    }
+  }, [data?.settings.animations_enabled]);
 
   const toggleTheme = async () => {
     if (!data) return;
     const nextTheme = data.settings.theme === 'dark' ? 'light' : 'dark';
     const nextSettings = { ...data.settings, theme: nextTheme as 'dark' | 'light' };
-    applyVisualPrefs(nextTheme, data.settings.ui_style);
+    applyVisualPrefs(nextTheme, data.settings.ui_style, data.settings.animations_enabled);
     const updated = await api.saveSettings(nextSettings);
     setData(updated);
   };
@@ -356,7 +389,7 @@ export default function App() {
         {!data || !status ? (
           <div className="muted">Загрузка NetShield…</div>
         ) : (
-          <>
+          <div key={tab} className="view-stage">
             {tab === 'overview' && (
               <OverviewView
                 data={data}
@@ -424,7 +457,7 @@ export default function App() {
                 onError={setError}
               />
             )}
-          </>
+          </div>
         )}
       </main>
 
