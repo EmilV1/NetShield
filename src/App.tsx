@@ -59,6 +59,7 @@ export default function App() {
   const [appUpdate, setAppUpdate] = useState<AppUpdateInfo | null>(null);
   const [updatingApp, setUpdatingApp] = useState(false);
   const [updateProgress, setUpdateProgress] = useState<AppUpdateProgress | null>(null);
+  const [updateBannerDismissed, setUpdateBannerDismissed] = useState(false);
 
   // Window maximized state
   const [isMaximized, setIsMaximized] = useState(false);
@@ -203,22 +204,21 @@ export default function App() {
       if (target) setTab(target);
     });
 
-    const updateTimer = window.setTimeout(() => {
-      api
-        .checkAppUpdate()
-        .then((info) => {
-          if (info.has_update) {
-            setAppUpdate(info);
-          }
-        })
-        .catch(() => {
-          // silently ignore offline/rate-limit
-        });
-    }, 2500);
+    // Check for app updates immediately on launch
+    api
+      .checkAppUpdate()
+      .then((info) => {
+        if (info.has_update) {
+          setAppUpdate(info);
+          setUpdateBannerDismissed(false);
+        }
+      })
+      .catch(() => {
+        // silently ignore offline/rate-limit
+      });
 
     const timer = window.setInterval(refreshStatus, 4000);
     return () => {
-      window.clearTimeout(updateTimer);
       window.clearInterval(timer);
       unlistenLog.then((f) => f());
       unlistenStatus.then((f) => f());
@@ -248,6 +248,7 @@ export default function App() {
   };
 
   const handleInstallAppUpdate = async () => {
+    setUpdateBannerDismissed(false);
     setUpdatingApp(true);
     setUpdateProgress({
       stage: 'checking',
@@ -404,43 +405,75 @@ export default function App() {
       </aside>
 
       <main className="main-area">
-        {updatingApp && updateProgress && (
+        {((updatingApp && updateProgress) ||
+          (appUpdate?.has_update && !updateBannerDismissed)) && (
           <div className="update-progress-banner">
-            <div className="row" style={{ justifyContent: 'space-between', gap: 10 }}>
-              <div className="row" style={{ gap: 8 }}>
-                <Download size={15} style={{ color: 'var(--brand-accent)' }} />
-                <span style={{ fontWeight: 600 }}>
-                  Обновление NetShield
-                  {appUpdate?.latest_version ? ` v${appUpdate.latest_version}` : ''}
-                </span>
-                <span className="dim" style={{ fontSize: 12 }}>
-                  {updateProgress.message}
-                </span>
+            {updatingApp && updateProgress ? (
+              <>
+                <div className="row" style={{ justifyContent: 'space-between', gap: 10 }}>
+                  <div className="row" style={{ gap: 8 }}>
+                    <Download size={15} style={{ color: 'var(--brand-accent)' }} />
+                    <span style={{ fontWeight: 600 }}>
+                      Обновление NetShield
+                      {appUpdate?.latest_version ? ` v${appUpdate.latest_version}` : ''}
+                    </span>
+                    <span className="dim" style={{ fontSize: 12 }}>
+                      {updateProgress.message}
+                    </span>
+                  </div>
+                  <span className="badge mono" style={{ color: 'var(--brand-accent)' }}>
+                    {updateProgress.stage === 'downloading' && updateProgress.total_bytes > 0
+                      ? `${updateProgress.percent}%`
+                      : updateProgress.stage === 'extracting'
+                      ? 'Распаковка'
+                      : updateProgress.stage === 'installing'
+                      ? 'Установка'
+                      : 'Подготовка'}
+                  </span>
+                </div>
+                <div className="update-progress-track">
+                  <div
+                    className={`update-progress-fill ${
+                      updateProgress.stage === 'downloading' && updateProgress.total_bytes > 0
+                        ? ''
+                        : 'indeterminate'
+                    }`}
+                    style={
+                      updateProgress.stage === 'downloading' && updateProgress.total_bytes > 0
+                        ? { width: `${Math.max(2, updateProgress.percent)}%` }
+                        : undefined
+                    }
+                  />
+                </div>
+              </>
+            ) : appUpdate?.has_update ? (
+              <div className="row" style={{ justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
+                <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+                  <Download size={15} style={{ color: 'var(--brand-accent)' }} />
+                  <span style={{ fontWeight: 600 }}>
+                    Доступно обновление NetShield v{appUpdate.latest_version}
+                  </span>
+                  <span className="badge mono">
+                    v{appUpdate.current_version} → v{appUpdate.latest_version}
+                  </span>
+                </div>
+                <div className="row" style={{ gap: 8 }}>
+                  <button
+                    className="btn btn-sm btn-primary"
+                    onClick={handleInstallAppUpdate}
+                  >
+                    <Download size={12} />
+                    <span>Обновить сейчас</span>
+                  </button>
+                  <button
+                    className="btn btn-sm"
+                    onClick={() => setUpdateBannerDismissed(true)}
+                  >
+                    Позже
+                  </button>
+                </div>
               </div>
-              <span className="badge mono" style={{ color: 'var(--brand-accent)' }}>
-                {updateProgress.stage === 'downloading' && updateProgress.total_bytes > 0
-                  ? `${updateProgress.percent}%`
-                  : updateProgress.stage === 'extracting'
-                  ? 'Распаковка'
-                  : updateProgress.stage === 'installing'
-                  ? 'Установка'
-                  : 'Подготовка'}
-              </span>
-            </div>
-            <div className="update-progress-track">
-              <div
-                className={`update-progress-fill ${
-                  updateProgress.stage === 'downloading' && updateProgress.total_bytes > 0
-                    ? ''
-                    : 'indeterminate'
-                }`}
-                style={
-                  updateProgress.stage === 'downloading' && updateProgress.total_bytes > 0
-                    ? { width: `${Math.max(2, updateProgress.percent)}%` }
-                    : undefined
-                }
-              />
-            </div>
+            ) : null}
           </div>
         )}
         {notice && (

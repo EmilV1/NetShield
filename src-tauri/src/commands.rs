@@ -1133,28 +1133,49 @@ pub fn apply_autostart(enabled: bool, startup_mode: &ZapretStartupMode) -> Resul
     let should_run = enabled || *startup_mode != ZapretStartupMode::Off;
     if should_run {
         let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-        let tr = format!("\"{}\" --autostart", exe.to_string_lossy());
-        let out = std::process::Command::new("schtasks.exe")
-            .args([
-                "/Create",
-                "/F",
-                "/TN",
-                "NetShieldAutostart",
-                "/SC",
-                "ONLOGON",
-                "/RL",
-                "HIGHEST",
-                "/TR",
-                &tr,
-            ])
+        let dir = exe
+            .parent()
+            .map(|p| p.to_string_lossy().to_string())
+            .unwrap_or_else(|| ".".to_string());
+        let exe_esc = exe.to_string_lossy().replace('\'', "''");
+        let dir_esc = dir.replace('\'', "''");
+        let ps_cmd = format!(
+            "$action = New-ScheduledTaskAction -Execute '{exe_esc}' -Argument '--autostart' -WorkingDirectory '{dir_esc}'; \
+             $trigger = New-ScheduledTaskTrigger -AtLogOn; \
+             $principal = New-ScheduledTaskPrincipal -UserId $env:USERNAME -LogonType Interactive -RunLevel Highest; \
+             $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit ([TimeSpan]::Zero) -MultipleInstances IgnoreNew; \
+             Register-ScheduledTask -TaskName 'NetShieldAutostart' -Action $action -Trigger $trigger -Principal $principal -Settings $settings -Force | Out-Null"
+        );
+        let ps_out = std::process::Command::new("powershell.exe")
+            .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", &ps_cmd])
             .creation_flags(CREATE_NO_WINDOW)
-            .output()
-            .map_err(|e| format!("Не удалось создать задачу автозапуска: {e}"))?;
-        if !out.status.success() {
-            return Err(format!(
-                "Ошибка настройки автозапуска (нужны права администратора): {}",
-                String::from_utf8_lossy(&out.stderr).trim()
-            ));
+            .output();
+
+        let ok = ps_out.map(|o| o.status.success()).unwrap_or(false);
+        if !ok {
+            let tr = format!("\"{}\" --autostart", exe.to_string_lossy());
+            let out = std::process::Command::new("schtasks.exe")
+                .args([
+                    "/Create",
+                    "/F",
+                    "/TN",
+                    "NetShieldAutostart",
+                    "/SC",
+                    "ONLOGON",
+                    "/RL",
+                    "HIGHEST",
+                    "/TR",
+                    &tr,
+                ])
+                .creation_flags(CREATE_NO_WINDOW)
+                .output()
+                .map_err(|e| format!("Не удалось создать задачу автозапуска: {e}"))?;
+            if !out.status.success() {
+                return Err(format!(
+                    "Ошибка настройки автозапуска (нужны права администратора): {}",
+                    String::from_utf8_lossy(&out.stderr).trim()
+                ));
+            }
         }
     } else {
         let _ = std::process::Command::new("schtasks.exe")

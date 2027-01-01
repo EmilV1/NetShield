@@ -130,6 +130,18 @@ pub fn run() {
                     commands::run_zapret_startup_check(app_handle, st, 5000).await;
                 });
             }
+
+            // Migrate/refresh Telegram WS Proxy autostart task & auto-heal if stopped
+            if tgproxy::is_tg_autostart_enabled() {
+                let _ = tgproxy::set_tg_autostart(true);
+                if !tgproxy::is_tg_process_running() {
+                    let st = state.clone();
+                    let app_handle = app.handle().clone();
+                    tauri::async_runtime::spawn(async move {
+                        let _ = commands::start_tg_internal(&app_handle, &st).await;
+                    });
+                }
+            }
             let open_item = MenuItem::with_id(app, "open", "Открыть NetShield", true, None::<&str>)?;
             let sep1 = PredefinedMenuItem::separator(app)?;
             let toggle_vpn = MenuItem::with_id(app, "toggle_vpn", "Переключить VPN", true, None::<&str>)?;

@@ -127,26 +127,70 @@ pub fn kill_tg_process() {}
 
 #[cfg(target_os = "windows")]
 pub fn set_tg_autostart(enabled: bool) -> Result<(), String> {
+    use std::os::windows::process::CommandExt;
+    use std::process::Command;
     use winreg::enums::{HKEY_CURRENT_USER, KEY_SET_VALUE};
     use winreg::RegKey;
 
-    let hkcu = RegKey::predef(HKEY_CURRENT_USER);
-    let key = hkcu
-        .open_subkey_with_flags(
-            r"Software\Microsoft\Windows\CurrentVersion\Run",
-            KEY_SET_VALUE,
-        )
-        .map_err(|e| format!("Не удалось открыть ключ автозапуска: {e}"))?;
+    const CREATE_NO_WINDOW: u32 = 0x08000000;
 
-    if enabled {
-        let exe = tg_resources_dir().join("TgWsProxy.exe");
-        let val = format!("\"{}\"", exe.to_string_lossy());
-        key.set_value("NetShieldTgProxy", &val)
-            .map_err(|e| format!("Ошибка записи автозапуска TG-прокси: {e}"))?;
-        let _ = key.delete_value("TgWsProxy");
-    } else {
+    // Clean up legacy HKCU\Run entries so two instances never fight over port 1443
+    if let Ok(key) = RegKey::predef(HKEY_CURRENT_USER).open_subkey_with_flags(
+        r"Software\Microsoft\Windows\CurrentVersion\Run",
+        KEY_SET_VALUE,
+    ) {
         let _ = key.delete_value("NetShieldTgProxy");
         let _ = key.delete_value("TgWsProxy");
+    }
+
+    if enabled {
+        let dir = tg_resources_dir();
+        let exe = dir.join("TgWsProxy.exe");
+        let exe_esc = exe.to_string_lossy().replace('\'', "''");
+        let dir_esc = dir.to_string_lossy().replace('\'', "''");
+        let ps_cmd = format!(
+            "$action = New-ScheduledTaskAction -Execute '{exe_esc}' -WorkingDirectory '{dir_esc}'; \
+             $trigger = New-ScheduledTaskTrigger -AtLogOn; \
+             $principal = New-ScheduledTaskPrincipal -UserId $env:USERNAME -LogonType Interactive -RunLevel Highest; \
+             $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1) -MultipleInstances IgnoreNew; \
+             Register-ScheduledTask -TaskName 'NetShieldTgProxy' -Action $action -Trigger $trigger -Principal $principal -Settings $settings -Force | Out-Null"
+        );
+        let ps_out = Command::new("powershell.exe")
+            .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", &ps_cmd])
+            .creation_flags(CREATE_NO_WINDOW)
+            .output();
+
+        let ok = ps_out.map(|o| o.status.success()).unwrap_or(false);
+        if !ok {
+            let tr = format!("\"{}\"", exe.to_string_lossy());
+            let out = Command::new("schtasks.exe")
+                .args([
+                    "/Create",
+                    "/F",
+                    "/TN",
+                    "NetShieldTgProxy",
+                    "/SC",
+                    "ONLOGON",
+                    "/RL",
+                    "HIGHEST",
+                    "/TR",
+                    &tr,
+                ])
+                .creation_flags(CREATE_NO_WINDOW)
+                .output()
+                .map_err(|e| format!("Ошибка создания задачи автозапуска TG-прокси: {e}"))?;
+            if !out.status.success() {
+                return Err(format!(
+                    "Не удалось настроить автозапуск TG-прокси: {}",
+                    String::from_utf8_lossy(&out.stderr).trim()
+                ));
+            }
+        }
+    } else {
+        let _ = Command::new("schtasks.exe")
+            .args(["/Delete", "/F", "/TN", "NetShieldTgProxy"])
+            .creation_flags(CREATE_NO_WINDOW)
+            .output();
     }
     Ok(())
 }
@@ -158,8 +202,23 @@ pub fn set_tg_autostart(_enabled: bool) -> Result<(), String> {
 
 #[cfg(target_os = "windows")]
 pub fn is_tg_autostart_enabled() -> bool {
+    use std::os::windows::process::CommandExt;
+    use std::process::Command;
     use winreg::enums::HKEY_CURRENT_USER;
     use winreg::RegKey;
+
+    const CREATE_NO_WINDOW: u32 = 0x08000000;
+
+    let task_exists = Command::new("schtasks.exe")
+        .args(["/Query", "/TN", "NetShieldTgProxy"])
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+        .map(|o| o.status.success())
+        .unwrap_or(false);
+
+    if task_exists {
+        return true;
+    }
 
     RegKey::predef(HKEY_CURRENT_USER)
         .open_subkey(r"Software\Microsoft\Windows\CurrentVersion\Run")

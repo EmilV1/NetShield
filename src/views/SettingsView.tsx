@@ -532,7 +532,7 @@ export default function SettingsView({
         <div className="row" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
           <div className="kv-grid" style={{ flex: 1 }}>
             <span className="dim">Версия</span>
-            <span className="mono">NetShield 1.6.0</span>
+            <span className="mono">NetShield 1.6.1</span>
             <span className="dim">Права процесса</span>
             <span>
               {status.is_admin ? 'Администратор (WinDivert/TUN доступны)' : 'Обычный пользователь'}
