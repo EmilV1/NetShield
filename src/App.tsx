@@ -198,6 +198,11 @@ export default function App() {
       }
     });
 
+    const unlistenNavTab = listen<string>('navigate-tab', (ev) => {
+      const target = ev.payload as Tab;
+      if (target) setTab(target);
+    });
+
     const updateTimer = window.setTimeout(() => {
       api
         .checkAppUpdate()
@@ -221,6 +226,7 @@ export default function App() {
       unlistenDeepLink.then((f) => f());
       unlistenPing.then((f) => f());
       unlistenUpdateProg.then((f) => f());
+      unlistenNavTab.then((f) => f());
     };
   }, [refreshAll, refreshStatus]);
 

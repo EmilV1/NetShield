@@ -208,6 +208,34 @@ impl Default for HotkeyConfig {
     }
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum ZapretStartupMode {
+    Off,
+    Notify,
+    Auto,
+}
+
+impl Default for ZapretStartupMode {
+    fn default() -> Self {
+        Self::Off
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct StartupToastState {
+    pub stage: String, // "idle" | "prompt" | "benchmarking" | "done" | "error"
+    pub title: String,
+    pub message: String,
+    pub failed_services: Vec<String>,
+    pub current_strategy: Option<String>,
+    pub selected_strategy: Option<String>,
+    pub progress_current: usize,
+    pub progress_total: usize,
+    pub progress_strategy: String,
+    pub latency_ms: Option<u32>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AppSettings {
     #[serde(default = "default_theme")]
@@ -236,6 +264,8 @@ pub struct AppSettings {
     pub intercept_happ_links: bool,
     #[serde(default = "default_true")]
     pub animations_enabled: bool,
+    #[serde(default)]
+    pub zapret_startup_mode: ZapretStartupMode,
     #[serde(default)]
     pub hotkeys: HotkeyConfig,
 }
@@ -269,6 +299,7 @@ impl Default for AppSettings {
             keep_tg_on_exit: true,
             intercept_happ_links: true,
             animations_enabled: true,
+            zapret_startup_mode: ZapretStartupMode::Off,
             hotkeys: HotkeyConfig::default(),
         }
     }

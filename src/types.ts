@@ -7,6 +7,20 @@ export type GameFilterMode = 'disabled' | 'all' | 'tcp' | 'udp';
 export type ZapretIpsetMode = 'none' | 'loaded' | 'any';
 export type YoutubeWsMode = 'disabled' | 'ws-fake' | 'ws-disorder' | 'ws-disorder2';
 export type UiStyle = 'obsidian' | 'emerald' | 'amber' | 'mono';
+export type ZapretStartupMode = 'off' | 'notify' | 'auto';
+
+export interface StartupToastState {
+  stage: 'idle' | 'prompt' | 'benchmarking' | 'done' | 'error' | string;
+  title: string;
+  message: string;
+  failed_services: string[];
+  current_strategy: string | null;
+  selected_strategy: string | null;
+  progress_current: number;
+  progress_total: number;
+  progress_strategy: string;
+  latency_ms: number | null;
+}
 
 export interface ZapretUpdateInfo {
   current_version: string;
@@ -84,6 +98,7 @@ export interface AppSettings {
   keep_tg_on_exit: boolean;
   intercept_happ_links: boolean;
   animations_enabled: boolean;
+  zapret_startup_mode: ZapretStartupMode;
   hotkeys: HotkeyConfig;
 }
 

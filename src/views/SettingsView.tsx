@@ -9,6 +9,7 @@ import type {
   HotkeyConfig,
   RuntimeStatus,
   UiStyle,
+  ZapretStartupMode,
 } from '../types';
 
 interface Props {
@@ -367,6 +368,47 @@ export default function SettingsView({
       </section>
 
       {/* Behavior */}
+      <section className="card stack">
+        <div className="row" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
+          <div style={{ flex: 1, minWidth: 220 }}>
+            <div style={{ fontWeight: 600 }}>Запуск Zapret при включении ПК</div>
+            <div className="dim" style={{ fontSize: 12, marginTop: 2 }}>
+              {(data.settings.zapret_startup_mode || 'off') === 'off'
+                ? 'Выкл — работает только выбранный вручную батник.'
+                : data.settings.zapret_startup_mode === 'notify'
+                ? 'При входе в Windows проверит текущий батник. Если YouTube или Discord не работают — всплывёт уведомление с кнопками «Автоподбор лучшего» и «Открыть».'
+                : 'При входе в Windows проверит текущий батник и, если нужно, сразу запустит быстрый автоподбор — включит первый рабочий вариант и покажет уведомление с прогрессом.'}
+            </div>
+          </div>
+          <div className="row" style={{ flexWrap: 'wrap' }}>
+            <div className="segmented">
+              {(
+                [
+                  { id: 'off', label: 'Выкл' },
+                  { id: 'notify', label: 'Уведомлять' },
+                  { id: 'auto', label: 'Автоматически' },
+                ] as { id: ZapretStartupMode; label: string }[]
+              ).map((m) => (
+                <button
+                  key={m.id}
+                  className={(data.settings.zapret_startup_mode || 'off') === m.id ? 'active' : ''}
+                  onClick={() => updateSettings({ zapret_startup_mode: m.id })}
+                >
+                  {m.label}
+                </button>
+              ))}
+            </div>
+            <button
+              className="btn btn-sm"
+              disabled={(data.settings.zapret_startup_mode || 'off') === 'off'}
+              onClick={() => api.triggerZapretStartupCheck().catch((e) => onError(String(e)))}
+            >
+              Проверить сейчас
+            </button>
+          </div>
+        </div>
+      </section>
+
       <section className="card">
         <div className="switch-row">
           <div>
@@ -490,7 +532,7 @@ export default function SettingsView({
         <div className="row" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
           <div className="kv-grid" style={{ flex: 1 }}>
             <span className="dim">Версия</span>
-            <span className="mono">NetShield 1.5.1</span>
+            <span className="mono">NetShield 1.6.0</span>
             <span className="dim">Права процесса</span>
             <span>
               {status.is_admin ? 'Администратор (WinDivert/TUN доступны)' : 'Обычный пользователь'}

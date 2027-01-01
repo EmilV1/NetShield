@@ -2,8 +2,9 @@ use crate::hotkeys;
 use crate::models::{
     AppData, AppSettings, AppUpdateInfo, BenchmarkProgress, BenchmarkStateSnapshot,
     ConnectivityTestResult, LogEntry, RoutingRule, RuntimeStatus, ServerNode, SplitTunnelConfig,
-    StrategyBenchmarkItem, Subscription, TgProxyConfig, TgProxyUpdateInfo, VpnMode, YoutubeWsMode,
-    ZapretGameFilter, ZapretIpsetMode, ZapretUpdateInfo,
+    StartupToastState, StrategyBenchmarkItem, Subscription, TgProxyConfig, TgProxyUpdateInfo,
+    VpnMode, YoutubeWsMode, ZapretGameFilter, ZapretIpsetMode, ZapretStartupMode,
+    ZapretUpdateInfo,
 };
 use crate::parser;
 use crate::storage::{self, runtime_dir, tg_resources_dir, vpn_resources_dir, zapret_resources_dir};
@@ -17,7 +18,7 @@ use std::fs;
 use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
-use tauri::{AppHandle, Emitter, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::{Child, Command};
 use tokio::sync::Mutex;
@@ -43,6 +44,7 @@ pub struct AppState {
     pub benchmark_skip_restore: Arc<AtomicBool>,
     pub benchmark_items: Mutex<Vec<StrategyBenchmarkItem>>,
     pub benchmark_progress: Mutex<Option<BenchmarkProgress>>,
+    pub startup_toast: Mutex<StartupToastState>,
 }
 
 impl AppState {
@@ -83,6 +85,7 @@ impl AppState {
             benchmark_skip_restore: Arc::new(AtomicBool::new(false)),
             benchmark_items: Mutex::new(Vec::new()),
             benchmark_progress: Mutex::new(None),
+            startup_toast: Mutex::new(StartupToastState::default()),
         }
     }
 }
@@ -1072,7 +1075,7 @@ pub async fn save_settings(
     settings: AppSettings,
 ) -> Result<AppData, String> {
     #[cfg(target_os = "windows")]
-    apply_autostart(settings.autostart)?;
+    apply_autostart(settings.autostart, &settings.zapret_startup_mode)?;
 
     #[cfg(target_os = "windows")]
     if let Err(e) = updater::set_happ_protocol_handler(settings.intercept_happ_links) {
@@ -1114,26 +1117,56 @@ pub async fn save_settings(
 }
 
 #[cfg(target_os = "windows")]
-fn apply_autostart(enabled: bool) -> Result<(), String> {
+pub fn apply_autostart(enabled: bool, startup_mode: &ZapretStartupMode) -> Result<(), String> {
+    use std::os::windows::process::CommandExt;
     use winreg::enums::HKEY_CURRENT_USER;
     use winreg::RegKey;
 
-    let hkcu = RegKey::predef(HKEY_CURRENT_USER);
-    let key = hkcu
-        .open_subkey_with_flags(
-            r"Software\Microsoft\Windows\CurrentVersion\Run",
-            winreg::enums::KEY_SET_VALUE,
-        )
-        .map_err(|e| format!("Не удалось открыть ключ автозапуска: {e}"))?;
-
-    if enabled {
-        let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-        let val = format!("\"{}\"", exe.to_string_lossy());
-        key.set_value("NetShield", &val)
-            .map_err(|e| format!("Ошибка записи автозапуска: {e}"))?;
-    } else {
+    // Clean up legacy HKCU Run entry so we don't launch twice
+    if let Ok(key) = RegKey::predef(HKEY_CURRENT_USER).open_subkey_with_flags(
+        r"Software\Microsoft\Windows\CurrentVersion\Run",
+        winreg::enums::KEY_SET_VALUE,
+    ) {
         let _ = key.delete_value("NetShield");
     }
+
+    let should_run = enabled || *startup_mode != ZapretStartupMode::Off;
+    if should_run {
+        let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+        let tr = format!("\"{}\" --autostart", exe.to_string_lossy());
+        let out = std::process::Command::new("schtasks.exe")
+            .args([
+                "/Create",
+                "/F",
+                "/TN",
+                "NetShieldAutostart",
+                "/SC",
+                "ONLOGON",
+                "/RL",
+                "HIGHEST",
+                "/TR",
+                &tr,
+            ])
+            .creation_flags(CREATE_NO_WINDOW)
+            .output()
+            .map_err(|e| format!("Не удалось создать задачу автозапуска: {e}"))?;
+        if !out.status.success() {
+            return Err(format!(
+                "Ошибка настройки автозапуска (нужны права администратора): {}",
+                String::from_utf8_lossy(&out.stderr).trim()
+            ));
+        }
+    } else {
+        let _ = std::process::Command::new("schtasks.exe")
+            .args(["/Delete", "/F", "/TN", "NetShieldAutostart"])
+            .creation_flags(CREATE_NO_WINDOW)
+            .output();
+    }
+    Ok(())
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn apply_autostart(_enabled: bool, _startup_mode: &ZapretStartupMode) -> Result<(), String> {
     Ok(())
 }
 
@@ -1738,24 +1771,279 @@ pub async fn cancel_zapret_benchmark(state: State<'_, Arc<AppState>>) -> Result<
     Ok(())
 }
 
+pub fn show_startup_toast_window(app: &AppHandle) {
+    if let Some(win) = app.get_webview_window("startup-toast") {
+        let _ = win.show();
+        return;
+    }
+
+    let builder = tauri::WebviewWindowBuilder::new(
+        app,
+        "startup-toast",
+        tauri::WebviewUrl::App("index.html?toast=1".into()),
+    )
+    .title("NetShield — Zapret")
+    .inner_size(400.0, 188.0)
+    .resizable(false)
+    .decorations(false)
+    .always_on_top(true)
+    .skip_taskbar(true)
+    .focused(false)
+    .shadow(true);
+
+    if let Ok(win) = builder.build() {
+        if let Ok(Some(monitor)) = app.primary_monitor() {
+            let scale = monitor.scale_factor();
+            let area = monitor.work_area();
+            let win_w = (400.0 * scale) as i32;
+            let win_h = (188.0 * scale) as i32;
+            let pad = (16.0 * scale) as i32;
+            let x = area.position.x + area.size.width as i32 - win_w - pad;
+            let y = area.position.y + area.size.height as i32 - win_h - pad;
+            let _ = win.set_position(tauri::PhysicalPosition::new(x, y));
+        }
+        let _ = win.show();
+    }
+}
+
+async fn update_startup_toast(
+    app: &AppHandle,
+    state: &Arc<AppState>,
+    toast: StartupToastState,
+    open_window: bool,
+) {
+    *state.startup_toast.lock().await = toast.clone();
+    if open_window {
+        show_startup_toast_window(app);
+    }
+    let _ = app.emit("zapret-startup-toast", &toast);
+}
+
+#[tauri::command]
+pub async fn get_startup_toast_state(
+    state: State<'_, Arc<AppState>>,
+) -> Result<StartupToastState, String> {
+    Ok(state.startup_toast.lock().await.clone())
+}
+
+#[tauri::command]
+pub async fn close_startup_toast(app: AppHandle) -> Result<(), String> {
+    if let Some(win) = app.get_webview_window("startup-toast") {
+        let _ = win.close();
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn open_main_window_tab(app: AppHandle, tab: String) -> Result<(), String> {
+    if let Some(win) = app.get_webview_window("main") {
+        let _ = win.show();
+        let _ = win.unminimize();
+        let _ = win.set_focus();
+    }
+    let _ = app.emit("navigate-tab", tab);
+    if let Some(toast) = app.get_webview_window("startup-toast") {
+        let _ = toast.close();
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn trigger_zapret_startup_check(
+    app: AppHandle,
+    state: State<'_, Arc<AppState>>,
+) -> Result<(), String> {
+    let st = state.inner().clone();
+    tokio::spawn(async move {
+        run_zapret_startup_check(app, st, 0).await;
+    });
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn start_zapret_fast_autopick(
+    app: AppHandle,
+    state: State<'_, Arc<AppState>>,
+) -> Result<(), String> {
+    let st = state.inner().clone();
+    let current_strat = st.data.lock().await.selected_zapret_strategy.clone();
+    update_startup_toast(
+        &app,
+        &st,
+        StartupToastState {
+            stage: "benchmarking".to_string(),
+            title: "Подбор рабочего батника Zapret".to_string(),
+            message: "Подготовка к автоподбору…".to_string(),
+            failed_services: vec![],
+            current_strategy: current_strat.clone(),
+            selected_strategy: None,
+            progress_current: 0,
+            progress_total: 0,
+            progress_strategy: String::new(),
+            latency_ms: None,
+        },
+        true,
+    )
+    .await;
+    run_zapret_benchmark_internal(app, st, true, true, current_strat).await
+}
+
+pub async fn run_zapret_startup_check(app: AppHandle, st: Arc<AppState>, delay_ms: u64) {
+    if delay_ms > 0 {
+        tokio::time::sleep(std::time::Duration::from_millis(delay_ms)).await;
+    }
+
+    let (mode, current_strat) = {
+        let d = st.data.lock().await;
+        (
+            d.settings.zapret_startup_mode.clone(),
+            d.selected_zapret_strategy.clone(),
+        )
+    };
+    if mode == ZapretStartupMode::Off {
+        return;
+    }
+
+    if check_child_running(&mut *st.xray_child.lock().await) {
+        push_log(
+            &app,
+            &st,
+            "zapret",
+            "info",
+            "Проверка Zapret при запуске пропущена: активен VPN",
+        )
+        .await;
+        return;
+    }
+
+    let results = zapret::run_fast_benchmark_probe().await;
+    let discord_ok = results
+        .iter()
+        .find(|r| r.name == "Discord")
+        .map(|r| r.ok)
+        .unwrap_or(false);
+    let youtube_ok = results
+        .iter()
+        .find(|r| r.name == "YouTube")
+        .map(|r| r.ok)
+        .unwrap_or(false);
+
+    if discord_ok && youtube_ok {
+        push_log(
+            &app,
+            &st,
+            "zapret",
+            "info",
+            "Проверка Zapret: текущая стратегия работает (Discord и YouTube доступны)",
+        )
+        .await;
+        if delay_ms == 0 {
+            update_startup_toast(
+                &app,
+                &st,
+                StartupToastState {
+                    stage: "done".to_string(),
+                    title: "Zapret работает отлично".to_string(),
+                    message: "Discord и YouTube доступны".to_string(),
+                    failed_services: vec![],
+                    current_strategy: current_strat.clone(),
+                    selected_strategy: current_strat,
+                    progress_current: 0,
+                    progress_total: 0,
+                    progress_strategy: String::new(),
+                    latency_ms: None,
+                },
+                true,
+            )
+            .await;
+        }
+        return;
+    }
+
+    let mut failed_services = Vec::new();
+    if !discord_ok {
+        failed_services.push("Discord".to_string());
+    }
+    if !youtube_ok {
+        failed_services.push("YouTube".to_string());
+    }
+
+    match mode {
+        ZapretStartupMode::Notify => {
+            update_startup_toast(
+                &app,
+                &st,
+                StartupToastState {
+                    stage: "prompt".to_string(),
+                    title: "Zapret: требуется замена батника".to_string(),
+                    message: format!("Не работает: {}", failed_services.join(", ")),
+                    failed_services,
+                    current_strategy: current_strat,
+                    selected_strategy: None,
+                    progress_current: 0,
+                    progress_total: 0,
+                    progress_strategy: String::new(),
+                    latency_ms: None,
+                },
+                true,
+            )
+            .await;
+        }
+        ZapretStartupMode::Auto => {
+            update_startup_toast(
+                &app,
+                &st,
+                StartupToastState {
+                    stage: "benchmarking".to_string(),
+                    title: "Автоподбор батника Zapret".to_string(),
+                    message: format!(
+                        "Не работает: {}. Ищу рабочий батник…",
+                        failed_services.join(", ")
+                    ),
+                    failed_services,
+                    current_strategy: current_strat.clone(),
+                    selected_strategy: None,
+                    progress_current: 0,
+                    progress_total: 0,
+                    progress_strategy: String::new(),
+                    latency_ms: None,
+                },
+                true,
+            )
+            .await;
+            let _ = run_zapret_benchmark_internal(app, st, true, true, current_strat).await;
+        }
+        ZapretStartupMode::Off => {}
+    }
+}
+
 #[tauri::command]
 pub async fn start_zapret_benchmark(
     app: AppHandle,
     state: State<'_, Arc<AppState>>,
 ) -> Result<(), String> {
-    if state
+    run_zapret_benchmark_internal(app, state.inner().clone(), false, false, None).await
+}
+
+pub async fn run_zapret_benchmark_internal(
+    app: AppHandle,
+    st: Arc<AppState>,
+    stop_on_first_working: bool,
+    update_toast: bool,
+    skip_strategy: Option<String>,
+) -> Result<(), String> {
+    if st
         .benchmark_running
         .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
         .is_err()
     {
         return Err("Автоподбор уже выполняется".to_string());
     }
-    state.benchmark_cancel.store(false, Ordering::SeqCst);
-    state.benchmark_skip_restore.store(false, Ordering::SeqCst);
-    state.benchmark_items.lock().await.clear();
-    *state.benchmark_progress.lock().await = None;
+    st.benchmark_cancel.store(false, Ordering::SeqCst);
+    st.benchmark_skip_restore.store(false, Ordering::SeqCst);
+    st.benchmark_items.lock().await.clear();
+    *st.benchmark_progress.lock().await = None;
 
-    let st = state.inner().clone();
     tokio::spawn(async move {
         let (_, was_svc_running, prev_strategy) = zapret::query_zapret_service();
         let prev_bat = prev_strategy.map(|s| {
@@ -1769,7 +2057,15 @@ pub async fn start_zapret_benchmark(
         let zapret_dir = zapret_resources_dir();
         zapret::ensure_user_lists(&zapret_dir);
 
-        let strategies = zapret::list_strategies();
+        let mut strategies = zapret::list_strategies();
+        if stop_on_first_working {
+            if let Some(ref skip) = skip_strategy {
+                if let Some(pos) = strategies.iter().position(|s| s == skip) {
+                    let s = strategies.remove(pos);
+                    strategies.push(s);
+                }
+            }
+        }
         let total = strategies.len();
         let gf = zapret::read_game_filter();
         let yt_ws = zapret::read_youtube_ws_mode();
@@ -1789,6 +2085,8 @@ pub async fn start_zapret_benchmark(
         .await;
 
         let mut cancelled = false;
+        let mut winner: Option<(String, u32)> = None;
+        let mut best_partial: Option<StrategyBenchmarkItem> = None;
         let winws_info = zapret::find_winws_binary(&zapret_dir);
 
         for (idx, strat) in strategies.iter().enumerate() {
@@ -1807,6 +2105,27 @@ pub async fn start_zapret_benchmark(
             };
             *st.benchmark_progress.lock().await = Some(start_prog.clone());
             let _ = app.emit("zapret-benchmark-progress", &start_prog);
+
+            if update_toast {
+                update_startup_toast(
+                    &app,
+                    &st,
+                    StartupToastState {
+                        stage: "benchmarking".to_string(),
+                        title: "Подбор рабочего батника Zapret".to_string(),
+                        message: format!("Проверяю {} ({}/{})…", strat, idx + 1, total),
+                        failed_services: vec![],
+                        current_strategy: skip_strategy.clone(),
+                        selected_strategy: None,
+                        progress_current: idx + 1,
+                        progress_total: total,
+                        progress_strategy: strat.clone(),
+                        latency_ms: None,
+                    },
+                    false,
+                )
+                .await;
+            }
 
             let mut item_opt = None;
             if let Some((ref bin_path, is_v2)) = winws_info {
@@ -1879,18 +2198,149 @@ pub async fn start_zapret_benchmark(
 
             if let Some(ref item) = item_opt {
                 st.benchmark_items.lock().await.push(item.clone());
+                if item.passed > 0 {
+                    let replace = match &best_partial {
+                        None => true,
+                        Some(prev) => {
+                            item.passed > prev.passed
+                                || (item.passed == prev.passed
+                                    && item.avg_latency_ms > 0
+                                    && (prev.avg_latency_ms == 0
+                                        || item.avg_latency_ms < prev.avg_latency_ms))
+                        }
+                    };
+                    if replace {
+                        best_partial = Some(item.clone());
+                    }
+                }
             }
 
             let step_prog = BenchmarkProgress {
                 current: idx + 1,
                 total,
                 current_strategy: strat.clone(),
-                item: item_opt,
+                item: item_opt.clone(),
                 done: false,
                 cancelled: false,
             };
             *st.benchmark_progress.lock().await = Some(step_prog.clone());
             let _ = app.emit("zapret-benchmark-progress", &step_prog);
+
+            if stop_on_first_working {
+                if let Some(ref item) = item_opt {
+                    if item.discord_ok && item.youtube_ok {
+                        {
+                            let mut d = st.data.lock().await;
+                            d.selected_zapret_strategy = Some(strat.clone());
+                            let _ = storage::save_app_data(&d);
+                        }
+                        let _ = zapret::install_zapret_service(strat);
+                        *st.active_zapret_strategy.lock().await = Some(strat.clone());
+                        st.benchmark_skip_restore.store(true, Ordering::SeqCst);
+                        winner = Some((strat.clone(), item.avg_latency_ms));
+                        break;
+                    }
+                }
+            }
+        }
+
+        if stop_on_first_working && winner.is_none() && !cancelled {
+            if let Some(best) = best_partial {
+                {
+                    let mut d = st.data.lock().await;
+                    d.selected_zapret_strategy = Some(best.strategy.clone());
+                    let _ = storage::save_app_data(&d);
+                }
+                let _ = zapret::install_zapret_service(&best.strategy);
+                *st.active_zapret_strategy.lock().await = Some(best.strategy.clone());
+                st.benchmark_skip_restore.store(true, Ordering::SeqCst);
+                if update_toast {
+                    update_startup_toast(
+                        &app,
+                        &st,
+                        StartupToastState {
+                            stage: "done".to_string(),
+                            title: "Zapret: выбран лучший доступный".to_string(),
+                            message: format!(
+                                "Запущен {} (частично: {}/{})",
+                                best.strategy, best.passed, best.total
+                            ),
+                            failed_services: vec![],
+                            current_strategy: skip_strategy.clone(),
+                            selected_strategy: Some(best.strategy),
+                            progress_current: total,
+                            progress_total: total,
+                            progress_strategy: String::new(),
+                            latency_ms: if best.avg_latency_ms > 0 {
+                                Some(best.avg_latency_ms)
+                            } else {
+                                None
+                            },
+                        },
+                        false,
+                    )
+                    .await;
+                }
+            } else if update_toast {
+                update_startup_toast(
+                    &app,
+                    &st,
+                    StartupToastState {
+                        stage: "error".to_string(),
+                        title: "Рабочий батник не найден".to_string(),
+                        message: "Проверьте подключение к интернету или попробуйте сменить режим YouTube WS".to_string(),
+                        failed_services: vec![],
+                        current_strategy: skip_strategy.clone(),
+                        selected_strategy: None,
+                        progress_current: total,
+                        progress_total: total,
+                        progress_strategy: String::new(),
+                        latency_ms: None,
+                    },
+                    false,
+                )
+                .await;
+            }
+        } else if let Some((ref strat, lat)) = winner {
+            if update_toast {
+                update_startup_toast(
+                    &app,
+                    &st,
+                    StartupToastState {
+                        stage: "done".to_string(),
+                        title: "Zapret: выбран лучший батник".to_string(),
+                        message: format!("Запущен {} (Discord ✓ · YouTube ✓)", strat),
+                        failed_services: vec![],
+                        current_strategy: skip_strategy.clone(),
+                        selected_strategy: Some(strat.clone()),
+                        progress_current: total,
+                        progress_total: total,
+                        progress_strategy: String::new(),
+                        latency_ms: if lat > 0 { Some(lat) } else { None },
+                    },
+                    false,
+                )
+                .await;
+            }
+        } else if cancelled && update_toast {
+            update_startup_toast(
+                &app,
+                &st,
+                StartupToastState {
+                    stage: "error".to_string(),
+                    title: "Автоподбор остановлен".to_string(),
+                    message: "Поиск батника отменён пользователем".to_string(),
+                    failed_services: vec![],
+                    current_strategy: skip_strategy.clone(),
+                    selected_strategy: None,
+                    progress_current: 0,
+                    progress_total: total,
+                    progress_strategy: String::new(),
+                    latency_ms: None,
+                },
+                false,
+            )
+            .await;
         }
 
         // Restore previous service only if the user didn't pick a new strategy explicitly
@@ -1921,6 +2371,8 @@ pub async fn start_zapret_benchmark(
             "info",
             if cancelled {
                 "Автоподбор остановлен".to_string()
+            } else if let Some((ref strat, _)) = winner {
+                format!("Автоподбор завершён: запущен {strat}")
             } else {
                 "Автоподбор батников завершён".to_string()
             },

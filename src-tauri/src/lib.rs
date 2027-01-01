@@ -108,6 +108,28 @@ pub fn run() {
                     commands::handle_deep_link_internal(&app_handle, &st, &link).await;
                 });
             }
+
+            // Handle elevated autostart launch & Zapret startup check
+            let is_autostart = std::env::args().any(|a| a == "--autostart");
+            let (autostart_enabled, startup_mode) = tauri::async_runtime::block_on(async {
+                let d = state.data.lock().await;
+                (d.settings.autostart, d.settings.zapret_startup_mode.clone())
+            });
+            if is_autostart {
+                if let Some(win) = app.get_webview_window("main") {
+                    let _ = win.hide();
+                }
+            }
+            if autostart_enabled || startup_mode != models::ZapretStartupMode::Off {
+                let _ = commands::apply_autostart(autostart_enabled, &startup_mode);
+            }
+            if is_autostart && startup_mode != models::ZapretStartupMode::Off {
+                let st = state.clone();
+                let app_handle = app.handle().clone();
+                tauri::async_runtime::spawn(async move {
+                    commands::run_zapret_startup_check(app_handle, st, 5000).await;
+                });
+            }
             let open_item = MenuItem::with_id(app, "open", "Открыть NetShield", true, None::<&str>)?;
             let sep1 = PredefinedMenuItem::separator(app)?;
             let toggle_vpn = MenuItem::with_id(app, "toggle_vpn", "Переключить VPN", true, None::<&str>)?;
@@ -227,6 +249,9 @@ pub fn run() {
             Ok(())
         })
         .on_window_event(|window, event| {
+            if window.label() != "main" {
+                return;
+            }
             if let WindowEvent::CloseRequested { api, .. } = event {
                 let state = window.state::<Arc<AppState>>().inner().clone();
                 let close_to_tray = tauri::async_runtime::block_on(async {
@@ -284,6 +309,11 @@ pub fn run() {
             commands::start_zapret_benchmark,
             commands::cancel_zapret_benchmark,
             commands::get_zapret_benchmark_state,
+            commands::get_startup_toast_state,
+            commands::close_startup_toast,
+            commands::open_main_window_tab,
+            commands::trigger_zapret_startup_check,
+            commands::start_zapret_fast_autopick,
             commands::check_app_update,
             commands::install_app_update,
             commands::set_hotkeys_paused,

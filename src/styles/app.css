@@ -1559,3 +1559,88 @@ textarea {
 .status-progress-mini .update-progress-fill {
   background: currentColor;
 }
+
+/* ==================== STARTUP ZAPRET TOAST WINDOW ==================== */
+.startup-toast {
+  height: 100vh;
+  width: 100vw;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 14px 16px 13px;
+  background: var(--bg-card);
+  border: 1px solid var(--border-strong);
+  color: var(--text);
+  box-sizing: border-box;
+  overflow: hidden;
+  user-select: none;
+}
+
+.startup-toast.stage-prompt {
+  border-color: var(--amber);
+}
+
+.startup-toast.stage-benchmarking {
+  border-color: var(--brand-accent);
+}
+
+.startup-toast.stage-done {
+  border-color: var(--green);
+}
+
+.startup-toast.stage-error {
+  border-color: var(--red);
+}
+
+.startup-toast-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.startup-toast-title {
+  font-size: 13.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.startup-toast-close {
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.startup-toast-close:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
+.startup-toast-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 4px 0;
+}
+
+.startup-toast-msg {
+  font-size: 12.5px;
+  color: var(--text-secondary);
+  line-height: 1.4;
+}
+
+.startup-toast-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}

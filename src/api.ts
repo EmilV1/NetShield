@@ -11,6 +11,7 @@ import type {
   RuntimeStatus,
   ServerNode,
   SplitTunnelConfig,
+  StartupToastState,
   TgProxyConfig,
   TgProxyUpdateInfo,
   VpnMode,
@@ -81,6 +82,11 @@ export const api = {
   startZapretBenchmark: () => invoke<void>('start_zapret_benchmark'),
   cancelZapretBenchmark: () => invoke<void>('cancel_zapret_benchmark'),
   getZapretBenchmarkState: () => invoke<BenchmarkStateSnapshot>('get_zapret_benchmark_state'),
+  getStartupToastState: () => invoke<StartupToastState>('get_startup_toast_state'),
+  closeStartupToast: () => invoke<void>('close_startup_toast'),
+  openMainWindowTab: (tab: string) => invoke<void>('open_main_window_tab', { tab }),
+  triggerZapretStartupCheck: () => invoke<void>('trigger_zapret_startup_check'),
+  startZapretFastAutopick: () => invoke<void>('start_zapret_fast_autopick'),
 
   // Self-update
   checkAppUpdate: () => invoke<AppUpdateInfo>('check_app_update'),
